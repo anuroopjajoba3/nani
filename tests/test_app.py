@@ -71,6 +71,9 @@ def test_captions_pair_up_sentence_by_sentence():
     assert [(c["native"], c["english"]) for c in lines] == [("एक दो।", "One two."), ("तीन चार।", "Three four.")]
     assert lines[0]["start"] == 10 and lines[0]["end"] == lines[1]["start"] and lines[1]["end"] == 20
     assert len(audio.caption_lines(0, 9, "एक। दो।", "Only one.")) == 1
+    uneven = audio.caption_lines(0, 20, "Aaaa. Bb. Bb. Cccc.", "Aaaa. Bbbbbb. Cccc.")
+    assert [(c["native"], c["english"]) for c in uneven] == [
+        ("Aaaa.", "Aaaa."), ("Bb. Bb.", "Bbbbbb."), ("Cccc.", "Cccc.")]
     assert audio.caption_lines(0, 9, "", "Heard.")[0]["end"] == 9
 
 
@@ -117,6 +120,25 @@ def test_every_step_can_be_spoken(app, client, family, monkeypatch):
     assert len(said) == len(keys) and not any("{kid}" in text for text in said)
     assert client.get(f"{elder}/guide/nonsense").status_code == 404
     assert client.get(f"{kid}/guide/sent").status_code == 403
+
+
+@pytest.mark.parametrize("language, reply, polite", [
+    ("hi-IN", "क्या आप रोई थीं?", True), ("hi-IN", "क्या तुम रोई थीं?", False),
+    ("hi-IN", "तू कहाँ है?", False), ("hi-IN", "आपने तूफ़ान देखा?", True),
+    ("ta-IN", "நீங்க அழுதீங்களா?", True), ("ta-IN", "நீ அழுதியா?", False),
+    ("te-IN", "మీరు నీళ్ళు తాగారా?", True), ("te-IN", "నీ ఊరు ఏది?", False),
+])
+def test_familiar_words_never_reach_an_elder(language, reply, polite):
+    from types import SimpleNamespace as Obj
+    from sarvam import Sarvam
+    ai = Sarvam("test")
+    ai._call = lambda *a, **k: Obj(choices=[Obj(message=Obj(content=reply), finish_reason="stop")])
+    family = {"language": language, "voice": "Female", "elder_gender": "Female", "elder_name": "Nani"}
+    if polite:
+        assert ai.chat_translate("x", family) == reply
+    else:
+        with pytest.raises(ValueError):
+            ai.chat_translate("x", family)
 
 
 def test_every_question_is_written_in_every_language():

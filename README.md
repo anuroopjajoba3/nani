@@ -26,8 +26,8 @@ Phones allow the microphone only on `https://` addresses, so to use Nani on a ph
 |---|---|---|
 | The grandparent's words, and their English captions | Speech to text (`transcribe`, `translate`) | `saaras:v4` |
 | The grandchild's spoken reply | Speech to text | `saaras:v4` |
-| The grandchild's replies, into Telugu, Tamil or Bengali | Translation | `mayura:v1` |
-| The grandchild's replies, into Hindi, with the right gender | Chat | `sarvam-105b-conversations` |
+| The grandchild's replies, into Tamil or Bengali | Translation | `mayura:v1` |
+| The grandchild's replies, into Telugu or Hindi | Chat | `sarvam-105b-conversations` |
 | Speaking the questions, replies and every instruction | Text to speech | `bulbul:v4-flash`, and `bulbul:v3` for the female Tamil voice |
 | Story title, topics and follow-up questions | Chat with a JSON schema | `sarvam-105b-conversations` |
 
