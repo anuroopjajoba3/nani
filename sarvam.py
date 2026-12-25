@@ -356,10 +356,12 @@ class Practice:
         return Heard.of(text, model="practice", words=[
             {"text": w, "start": round(i * each, 2), "end": round((i + 1) * each, 2)} for i, w in enumerate(words)])
 
-    ROMAN = {"te-IN": "edlabandi", "hi-IN": "bailgaadi", "ta-IN": "maattu vandi", "bn-IN": "gorur gaari"}
+    ROMAN = {"te-IN": ("edlabandi", "mee pelli roju elaa jarigindi?"), "hi-IN": ("bailgaadi", "aapki shaadi ka din kaisa tha?"),
+             "ta-IN": ("maattu vandi", "ungal kalyaana naal eppadi irundhadhu?"), "bn-IN": ("gorur gaari", "aapnaar biyer din-ti kemon chhilo?")}
 
     def roman(self, text, language):
-        return self.ROMAN[language]
+        word, prompt = self.ROMAN[language]
+        return {self.WORD[language]: word, self.PROMPT[language]: prompt}.get(text)  # nothing, rather than a wrong spelling
 
     def translate(self, text, family):
         return self.PROMPT[family["language"]]
@@ -381,14 +383,16 @@ class Practice:
     def explain(self, word, line, captions):
         return "A sample meaning. With a Sarvam key, this is what they said."
 
+    MEANING = {"te-IN": "ఇది నమూనా అర్థం.", "hi-IN": "यह एक नमूना अर्थ है।", "ta-IN": "இது ஒரு மாதிரி பொருள்.", "bn-IN": "এটি একটি নমুনা অর্থ।"}
+
     def read_back(self, meaning, family):
-        return self.PROMPT[family["language"]]
+        return self.MEANING[family["language"]]
 
     def spellings(self, word, line, captions, language):
         return {"words": [word], "form": None}
 
     def question(self, word, meaning, captions):
-        return {"english": "Who drove the bullock cart?", "quote": captions[0]["english"], "line": 0}
+        return {"english": "What was your wedding day like?", "quote": captions[0]["english"], "line": 0}
 
 
 def connect():

@@ -253,6 +253,7 @@ def test_if_the_list_fails_the_story_is_written_as_usual(nani):
     attempt = nani.word()["ai"]["tries"][0]
     assert attempt["plain"] == 1 and attempt["taught"] is None  # a request that failed says nothing about the list
     seen = nani.client.get(f"{nani.kid}/stories/{story['id']}/report").json()
+    assert seen["model"] == "saaras:v4" and seen["sample"] is False  # named from what ran, never assumed
     assert seen["plain"]["text"] == MISHEARD and "400" in seen["taught"]["error"]
 
 

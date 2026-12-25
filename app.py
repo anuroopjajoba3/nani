@@ -993,7 +993,7 @@ def report(token: str, story_id: int):
                 "ms": None if sample else max(r["ms"] for r in mine),
                 "rupees": None if sample else round(seconds / 60 * RUPEES_A_MINUTE["saaras:v4"], 3)}
 
-    return {"sample": sample, "seconds": story["seconds"], "created": story["created"], "consent_at": family["consent_at"],
+    return {"sample": sample, "model": rows[0]["model"] if rows else None, "seconds": story["seconds"], "created": story["created"], "consent_at": family["consent_at"],
             "plain": side("plain"), "taught": side("taught")}
 
 
