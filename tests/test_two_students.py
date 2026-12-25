@@ -142,7 +142,8 @@ def test_she_teaches_a_word_that_the_ai_misheard(nani):
     word = nani.until(lambda: nani.word()["question"] and nani.word(), "a question for the phone")
     assert word["meaning_ok_at"] and word["roman"] == "rolu" and word["first_right"] is False
     assert [(s["text"], s["source"], s["verdict"]) for s in word["spellings"]] == [
-        ("రోలు", "heard", "yes"), ("రోజుల్లో", "heard", None), ("రోట్లో", "suggested", "yes")]
+        ("రోలు", "heard", "yes"), ("రోజుల్లో", "heard", None),  # the spellings, and then the forms it takes
+        ("రోట్లో", "suggested", "yes"), ("రోజుల్లో", "heard", None)]
     listed = nani.client.get(nani.kid).json()["list"]
     assert listed["terms"] == ["రోలు", "రోట్లో"] and listed["version"] == 1 and not word["ai"]["held"]
     assert word["question"]["english"] == "Which aunt pounded chilli in it?" and word["question"]["quote"]
@@ -175,7 +176,9 @@ def test_nothing_is_official_if_she_says_no(nani):
     assert nani.asked("spelling")["native"] == "రోలు" and nani.word()["stage"] == "checking"
     nani.says("spelling", True)
     assert nani.word()["stage"] == "approved" and nani.client.get(nani.kid).json()["list"] is None
-    nani.says("form", False)  # she never says it that way, so the word goes on the list by itself
+    nani.says("form", False)  # she never says it that way, nor the way that Saaras wrote it, so the word is listed by itself
+    assert nani.asked("form")["native"] == "రోజుల్లో" and nani.client.get(nani.kid).json()["list"] is None
+    nani.says("form", False)
     assert "form" not in [p["kind"] for p in nani.client.get(nani.elder).json()["prompts"]]  # asked once, though she explained twice
     assert nani.client.get(nani.kid).json()["list"]["terms"] == ["రోలు"]
 
@@ -239,6 +242,42 @@ def test_the_spelling_is_worked_out_before_the_meaning(nani):
     nani.ai.read_back = lambda meaning, family, said="": asked.append(said) or back(meaning, family)
     nani.teach()
     assert asked == ["రోలు", EXPLAINED]  # not రోజుల్లో, which is what Saaras wrote, and read back in her own words
+
+
+def test_she_is_asked_about_what_saaras_wrote_if_the_other_form_is_wrong(nani):
+    """This happened with real answers. Saaras had heard రోట్లో rightly, and the chat model "corrected" it to రోలులో.
+    She said no to that, so only రోలు went on the list, and on its own it makes Saaras write రోలులో."""
+    kinds = lambda: [(p["kind"], p["native"]) for p in nani.client.get(nani.elder).json()["prompts"] if p["kind"] == "form"]
+    listed = lambda: nani.client.get(nani.kid).json()["list"]
+    nani.ai.spellings = lambda *a: {"words": ["రోలు"], "form": "రోలులో"}
+    story = nani.tell(STORY)
+    word_id = nani.do("/words", story_id=story["id"], line=0, word="రోట్లో", at=2)["id"]
+    nani.do(f"/words/{word_id}/ask", word="రోట్లో")
+    nani.tell(EXPLAINED, prompt_id=nani.asked("word")["id"])
+    nani.says("spelling", True)
+    assert kinds() == [("form", "రోలులో")] and listed() is None  # one question at a time
+    nani.says("form", False)
+    assert kinds() == [("form", "రోట్లో")] and listed() is None and nani.word()["ai"]["held"]
+    nani.says("form", True)
+    assert kinds() == [] and listed()["terms"] == ["రోలు", "రోట్లో"] and listed()["version"] == 1
+
+
+@pytest.mark.parametrize("form, answers", [
+    ("రోట్లో", ["రోట్లో"]),  # yes to the first, so what Saaras misheard is never played to her
+    ("రోలు", []),  # she said the word just as it is written
+    (None, ["రోజుల్లో"])])  # the chat model gave nothing, so only what Saaras wrote is left to ask about
+def test_she_is_not_asked_about_more_forms_than_needed(nani, form, answers):
+    nani.ai.spellings = lambda *a: {"words": ["రోలు"], "form": form}
+    story = nani.tell(MISHEARD)
+    word_id = nani.do("/words", story_id=story["id"], line=0, word="రోజుల్లో", at=2)["id"]
+    nani.do(f"/words/{word_id}/ask", word="రోజుల్లో")
+    nani.tell(EXPLAINED, prompt_id=nani.asked("word")["id"])
+    nani.says("spelling", True)
+    kinds = lambda: [p["native"] for p in nani.client.get(nani.elder).json()["prompts"] if p["kind"] == "form"]
+    assert kinds() == answers
+    if answers:
+        nani.says("form", form is not None)
+    assert kinds() == [] and nani.client.get(nani.kid).json()["list"]["terms"] == ["రోలు"] + (answers if form else [])
 
 
 def test_what_it_was_taught_from_is_never_a_test(nani):

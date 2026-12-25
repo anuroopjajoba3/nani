@@ -286,18 +286,19 @@ def prepare_checks(word_id, captions, ideas):
         for option in [word["word"], *ideas["words"]] if typed else [*ideas["words"], word["word"]]:
             options.setdefault(lexicon.key(option), option)
         first, *rest = list(options.values())[:2]
-        form = ideas["form"]
-        if not form and (at := lexicon.find(first, word["line"].split())):
-            form = " ".join(word["line"].split()[slice(*at)]).strip(" .,;:?!।\"'")
-
-        if form and lexicon.key(form) == lexicon.key(first):
-            form = None
+        # The form it takes in her sentence. If she says no to that, she is asked about what Saaras wrote there, because
+        # the chat model once "corrected" a right రోట్లో to రోలులో.
+        heard = (word["heard_as"] or "").strip(" .,;:?!।\"'")
+        forms = [ideas["form"], heard] if ideas["form"] else [heard]
+        if lexicon.key(forms[0]) in ("", lexicon.key(first)):
+            forms = []  # she said the word just as it is written
+        elif len({lexicon.key(f) for f in forms} | {lexicon.key(first)}) < 3:
+            forms = forms[:1]
         with db() as con:  # whatever was held since she last explained it is out of date
             con.execute("UPDATE prompts SET done=1 WHERE id IN (SELECT id FROM (" + HELD_FOR_WORD + "))", (word_id, word_id))
-        for kind, text in [("spelling", first), *(("spelling", o) for o in rest), ("form", form)]:
-            if text:
-                source = "heard" if lexicon.heard([text], said, endings=False) else "typed" if text == word["word"] else "suggested"
-                add_spelling(family, word_id, kind, text, source, HELD)
+        for kind, text in [("spelling", o) for o in (first, *rest)] + [("form", f) for f in forms]:
+            source = "heard" if lexicon.heard([text], said, endings=False) else "typed" if text == word["word"] else "suggested"
+            add_spelling(family, word_id, kind, text, source, HELD)
         read_meaning_back(word_id, HELD)
         with db() as con:
             ask_next(con, word_id)
@@ -679,6 +680,8 @@ def answer_prompt(token: str, prompt_id: int, answer: YesNo):
                 approved = approve(con, family, spelling)
             elif kind == "spelling":
                 ask_next(con, spelling["word_id"])
+            else:
+                ask_form(con, spelling["word_id"], found=answer.yes)
             store.current_list(con, family["id"], now())
     if approved:
         background.submit(finish_word, approved)
@@ -710,10 +713,19 @@ def ask_next(con, word_id, approved=None):
         con.execute("UPDATE prompts SET done=0 WHERE id=?", (spellings[0]["id"],))
         return
     for p in held:
-        if p["kind"] == "meaning" or p["kind"] == "form" and approved and lexicon.key(p["text"]) != lexicon.key(approved):
+        if p["kind"] == "meaning":
             con.execute("UPDATE prompts SET done=0 WHERE id=?", (p["id"],))
-        elif approved:
+        elif approved and (p["kind"] == "spelling" or lexicon.key(p["text"]) == lexicon.key(approved)):
             con.execute("UPDATE prompts SET done=1 WHERE id=?", (p["id"],))
+    if approved:
+        ask_form(con, word_id)
+
+
+def ask_form(con, word_id, found=False):
+    """Ask how the word sounds in a sentence, one form at a time, until she says yes to one."""
+    forms = [p["id"] for p in con.execute(HELD_FOR_WORD + " ORDER BY p.id", (word_id, word_id)) if p["kind"] == "form"]
+    for i, prompt_id in enumerate(forms):
+        con.execute("UPDATE prompts SET done=? WHERE id=?", (1 if found else 2 if i else 0, prompt_id))
 
 
 @app.post("/api/f/{token}/hear")
