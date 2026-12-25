@@ -39,7 +39,9 @@ def family(client):
         link = client.post("/api/families", json={"elder_name": "Nani", "elder_gender": "Female", "kid_name": "Aarav",
                                                   "language": language, "voice": "Male"}).json()["kid_link"]
         kid = "/api/f/" + link.split("/")[-1]
-        return kid, "/api/f/" + client.get(kid).json()["elder_link"].split("/")[-1]
+        elder = "/api/f/" + client.get(kid).json()["elder_link"].split("/")[-1]
+        client.post(f"{elder}/consent", json={"yes": True})  # nothing can be recorded before the elder agrees
+        return kid, elder
     return make
 
 

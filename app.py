@@ -1,4 +1,4 @@
-"""Nani: grandparents tell stories in their language, grandchildren answer in English."""
+"""Hello Nani: a grandparent teaches the family's own words to two students, their grandchild and the AI."""
 import hashlib
 import json
 import os
@@ -12,27 +12,34 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from audio import BadAudio, caption_lines, read_wav, split_on_pauses, write_wav
+import lexicon
+import store
+from audio import BadAudio, caption_lines, cut, read_wav, split_on_pauses, time_words, write_wav
 from guide import GUIDE
 from languages import LANGUAGES, SPEECH
-from questions import QUESTIONS, WORD_QUESTION
-from sarvam import Practice, SarvamError, connect, load_env
+from questions import CALL_QUESTION, QUESTIONS, USE_QUESTION, WORD_QUESTION
+from sarvam import RUPEES_A_MINUTE, Heard, Practice, SarvamError, connect, load_env
 
 ROOT = Path(__file__).parent
 load_env()
+ai = connect()
 DATA = Path(os.environ.get("NANI_DATA", ROOT / "data"))
+if isinstance(ai, Practice):
+    DATA /= "practice"  # sample captions must never end up in a real family's archive
 AUDIO = DATA / "audio"
 AUDIO.mkdir(parents=True, exist_ok=True)
 MAX_UPLOAD = 7 * 1024 * 1024  # 3 minutes of 16 kHz mono is under 6 MB
+MAX_TRY = 15  # seconds, for one word
 INDIA = timezone(timedelta(hours=5, minutes=30))
 # Every request below costs credits, so a leaked link cannot drain the account.
 DAILY_LIMIT = int(os.environ.get("NANI_DAILY_LIMIT", "300"))
+# Sarvam learns from what it is sent unless that is switched off in the account. This says that someone did.
+TRAINING_OFF = os.environ.get("SARVAM_TRAINING_OFF", "").strip().lower() == "yes"
 
-ai = connect()
 background = ThreadPoolExecutor(max_workers=2)
 pieces_pool = ThreadPoolExecutor(max_workers=6)
 daily_lock = threading.Lock()
@@ -45,6 +52,7 @@ def db():
     con = sqlite3.connect(DATA / "nani.db", timeout=20)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
+    con.execute("PRAGMA secure_delete = ON")  # what a family deletes is overwritten, not just forgotten
     try:
         with con:
             yield con
@@ -53,35 +61,7 @@ def db():
 
 
 with db() as con:
-    con.executescript("""
-        CREATE TABLE IF NOT EXISTS families (
-            id INTEGER PRIMARY KEY, elder_name TEXT NOT NULL, elder_gender TEXT NOT NULL, kid_name TEXT NOT NULL,
-            language TEXT NOT NULL, voice TEXT NOT NULL,
-            elder_token TEXT UNIQUE NOT NULL, kid_token TEXT UNIQUE NOT NULL, created TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS prompts (
-            id INTEGER PRIMARY KEY, family_id INTEGER NOT NULL REFERENCES families(id),
-            kind TEXT NOT NULL,              -- 'daily' from the question list, 'kid' from the grandchild, 'word' about a word
-            day TEXT,                        -- set for daily questions only
-            english TEXT NOT NULL, native TEXT NOT NULL, audio TEXT NOT NULL,
-            story_id INTEGER,                -- the story a grandchild is replying to
-            done INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL,
-            UNIQUE (family_id, day));
-        CREATE TABLE IF NOT EXISTS stories (
-            id INTEGER PRIMARY KEY, family_id INTEGER NOT NULL REFERENCES families(id),
-            prompt_id INTEGER REFERENCES prompts(id), audio TEXT NOT NULL, seconds REAL NOT NULL,
-            status TEXT NOT NULL,            -- 'working', 'ready' or 'failed'
-            error TEXT, title TEXT, topics TEXT, follow_ups TEXT, captions TEXT, created TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS words (
-            id INTEGER PRIMARY KEY, family_id INTEGER NOT NULL REFERENCES families(id),
-            story_id INTEGER NOT NULL REFERENCES stories(id), word TEXT NOT NULL,
-            line TEXT NOT NULL, line_english TEXT NOT NULL, start REAL NOT NULL, "end" REAL NOT NULL,
-            guess TEXT,                      -- what the AI thought it meant, before the elder explained it
-            status TEXT NOT NULL,            -- 'found', 'asked', 'explained' or 'dismissed'
-            prompt_id INTEGER REFERENCES prompts(id), answer_id INTEGER REFERENCES stories(id),
-            meaning TEXT, created TEXT NOT NULL);
-    """)
-    if "elder_gender" not in [c["name"] for c in con.execute("PRAGMA table_info(families)")]:
-        con.execute("ALTER TABLE families ADD COLUMN elder_gender TEXT NOT NULL DEFAULT 'Female'")
+    store.prepare(con)
     # Anything still in progress when the server stopped can be retried from the app.
     con.execute("UPDATE stories SET status='failed', error='The app restarted while working on this.' "
                 "WHERE status='working'")
@@ -138,10 +118,28 @@ def family_for(token, role=None):
     return family
 
 
+def ready():
+    """Whether an elder's voice may be sent to Sarvam at all. In practice mode nothing leaves this computer."""
+    return isinstance(ai, Practice) or TRAINING_OFF
+
+
+def check_consent(family):
+    if not family["consent_at"]:
+        raise HTTPException(403, f"{family['elder_name']} has not agreed to be recorded yet.")
+    if not ready():
+        raise HTTPException(503, "Switch off training on your content in the Sarvam account, then add "
+                                 "SARVAM_TRAINING_OFF=yes to .env.")
+
+
 def save_audio(data: bytes) -> str:
     name = secrets.token_hex(12) + ".wav"
     (AUDIO / name).write_bytes(data)
     return name
+
+
+def remove_audio(names):
+    for name in names:
+        (AUDIO / name).unlink(missing_ok=True)
 
 
 async def uploaded_samples(audio: UploadFile):
@@ -151,29 +149,43 @@ async def uploaded_samples(audio: UploadFile):
     return data, read_wav(data)
 
 
+def guide_text(family, key):
+    return GUIDE[family["language"]][key].replace("{kid}", family["kid_name"])
+
+
+def guide_path(family, key):
+    voice = f"{LANGUAGES[family['language']]['voices'][family['voice']]}|{SPEECH}|{guide_text(family, key)}"
+    return AUDIO / f"guide-{hashlib.sha256(voice.encode()).hexdigest()[:24]}.wav"
+
+
 def guide_audio(family, key):
     """The path of a spoken instruction. Each one is made once, then reused."""
-    text = GUIDE[family["language"]][key].replace("{kid}", family["kid_name"])
-    # Practice chimes are kept apart, so they are not mistaken for real speech once a key is added.
-    voice = f"{type(ai).__name__}|{LANGUAGES[family['language']]['voices'][family['voice']]}|{SPEECH}|{text}"
-    path = AUDIO / f"guide-{hashlib.sha256(voice.encode()).hexdigest()[:24]}.wav"
+    path = guide_path(family, key)
     if not path.exists():
         spend()
-        data = ai.speak(text, family["language"], family["voice"])
+        data = ai.speak(guide_text(family, key), family["language"], family["voice"])
         partial = path.with_suffix(f".{secrets.token_hex(4)}")
         partial.write_bytes(data)
         partial.replace(path)
     return path
 
 
-def add_prompt(family, kind, english, native=None, story_id=None, day=None):
+WAITING, DONE, HELD = 0, 1, 2  # a prompt's "done": held ones wait until an earlier question is answered
+
+
+def add_prompt(family, kind, english, native=None, story_id=None, day=None, about=None, voice=None, done=WAITING):
+    """Something for the elder to hear. voice is a recording to play instead of a computer voice reading it."""
     native = native or ai.translate(english, family)
-    audio = save_audio(ai.speak(native, family["language"], family["voice"]))
-    with db() as con:
-        return con.execute(
-            "INSERT INTO prompts (family_id, kind, day, english, native, audio, story_id, created) "
-            "VALUES (?,?,?,?,?,?,?,?)",
-            (family["id"], kind, day, english, native, audio, story_id, now())).lastrowid
+    audio = save_audio(voice or ai.speak(native, family["language"], family["voice"]))
+    try:
+        with db() as con:
+            return con.execute(
+                "INSERT INTO prompts (family_id, kind, day, english, native, audio, story_id, about, done, created) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (family["id"], kind, day, english, native, audio, story_id, about, done, now())).lastrowid
+    except Exception:
+        remove_audio([audio])  # the family may have deleted everything in the meantime
+        raise
 
 
 def ensure_daily(family):
@@ -189,6 +201,8 @@ def ensure_daily(family):
         add_prompt(family, "daily", question["en"], native=question[family["language"]], day=today())
 
 
+# ---- What happens after she speaks ----
+
 def find_words(story, captions):
     """List the words worth asking about. The story is already saved, so a failure here only means no list."""
     try:
@@ -198,18 +212,28 @@ def find_words(story, captions):
         return
     with db() as con:
         for item in found:
-            if con.execute("SELECT 1 FROM words WHERE family_id=? AND word=?",
-                           (story["family_id"], item["word"])).fetchone():
-                continue
-            add_word(con, story, captions[item["line"]], item["word"], item["guess"])
+            if not store.same_word(con, story["family_id"], item["word"]):
+                caption = captions[item["line"]]
+                at = lexicon.find(item["word"], [w["text"] for w in caption.get("words", [])])
+                add_word(con, story, caption, item["word"], item["guess"], at)
 
 
-def add_word(con, story, caption, word, guess=None):
+def add_word(con, story, caption, word, guess=None, at=None):
+    """at is where in the line the word was said, as (first, last + 1), so that it can be played in her own voice."""
+    said = caption["words"][slice(*at)] if at else []
+    timed = bool(said) and all(w[k] is not None for w in said for k in ("start", "end"))
     return con.execute(
-        "INSERT INTO words (family_id, story_id, word, line, line_english, start, \"end\", guess, status, created) "
-        "VALUES (?,?,?,?,?,?,?,?,'found',?)",
-        (story["family_id"], story["id"], word, caption["native"], caption["english"],
-         caption["start"], caption["end"], guess, now())).lastrowid
+        "INSERT INTO words (family_id, story_id, word, line, line_english, start, \"end\", guess, status, heard_as, "
+        "clip_start, clip_end, created) VALUES (?,?,?,?,?,?,?,?,'found',?,?,?,?)",
+        (story["family_id"], story["id"], word, caption["native"], caption["english"], caption["start"], caption["end"],
+         guess, " ".join(w["text"] for w in said) or None, said[0]["start"] if timed else None,
+         said[-1]["end"] if timed else None, now())).lastrowid
+
+
+def word_and_family(word_id):
+    with db() as con:
+        word = con.execute("SELECT * FROM words WHERE id=?", (word_id,)).fetchone()
+        return dict(word), dict(con.execute("SELECT * FROM families WHERE id=?", (word["family_id"],)).fetchone())
 
 
 def save_meaning(answer, captions):
@@ -224,28 +248,180 @@ def save_meaning(answer, captions):
         print(f"Could not write the meaning of word {word['id']}: {e!r}")
         meaning = None
     with db() as con:
-        con.execute("UPDATE words SET status=?, meaning=?, answer_id=? WHERE id=?",
-                    ("explained" if meaning else "found", meaning, answer["id"], word["id"]))
+        con.execute("UPDATE words SET status=?, meaning=?, meaning_native=NULL, meaning_ok_at=NULL, question=NULL, "
+                    "answer_id=? WHERE id=?", ("explained" if meaning else "found", meaning, answer["id"], word["id"]))
+    if meaning:
+        prepare_checks(word["id"], captions)
+        if word["approved_at"]:
+            finish_word(word["id"])
+
+
+def prepare_checks(word_id, captions):
+    """Get ready what the elder must agree to: how the word is written, read aloud, and then its meaning.
+
+    All the questions are made before the first one is asked. So the elder never waits between two of them, and an
+    answer never comes too early to let go of the next.
+    """
+    word, family = word_and_family(word_id)
+    if word["approved_at"]:
+        read_meaning_back(word_id)
+    else:
+        said = " ".join([word["line"], *(c["native"] for c in captions)])
+        try:
+            ideas = ai.spellings(word["word"], word["line"], captions, family["language"])
+        except Exception as e:
+            print(f"No suggestions for word {word_id}: {e!r}")
+            ideas = {"words": [], "form": None}
+        # A spelling the family typed goes first. Otherwise it is only what speech recognition wrote, so it goes last.
+        typed = not lexicon.heard([word["word"]], word["heard_as"]) if word["heard_as"] else not word["guess"]
+        options = {}
+        for option in [word["word"], *ideas["words"]] if typed else [*ideas["words"], word["word"]]:
+            options.setdefault(lexicon.key(option), option)
+        first, *rest = list(options.values())[:2]
+        form = ideas["form"]
+        if not form and (at := lexicon.find(first, word["line"].split())):
+            form = " ".join(word["line"].split()[slice(*at)]).strip(" .,;:?!।\"'")
+
+        if form and lexicon.key(form) == lexicon.key(first):
+            form = None
+        for kind, text in [("spelling", first), *(("spelling", o) for o in rest), ("form", form)]:
+            if text:
+                source = "heard" if lexicon.heard([text], said, endings=False) else "typed" if text == word["word"] else "suggested"
+                add_spelling(family, word_id, kind, text, source, HELD)
+        read_meaning_back(word_id, HELD)
+        with db() as con:
+            ask_next(con, word_id)
+
+
+def add_spelling(family, word_id, kind, text, source, done=WAITING):
+    try:
+        spend()
+        with db() as con:
+            spelling_id = con.execute("INSERT INTO spellings (word_id, text, kind, source, created) VALUES (?,?,?,?,?)",
+                                      (word_id, text, "word" if kind == "spelling" else "form", source, now())).lastrowid
+        add_prompt(family, kind, text, native=text, about=spelling_id, done=done)
+    except Exception as e:
+        print(f"Could not read a spelling of word {word_id} aloud: {e!r}")
+
+
+def read_meaning_back(word_id, done=WAITING):
+    word, family = word_and_family(word_id)
+    try:
+        spend()
+        native = word["meaning_native"] or ai.read_back(word["meaning"], family)
+        with db() as con:
+            con.execute("UPDATE words SET meaning_native=? WHERE id=?", (native, word_id))
+        add_prompt(family, "meaning", word["meaning"], native=native, about=word_id, done=done)
+    except Exception as e:
+        print(f"Could not read the meaning of word {word_id} back: {e!r}")
+
+
+def finish_word(word_id):
+    """Once a word is official: how it sounds in English letters, and a question about it for the next phone call."""
+    word, family = word_and_family(word_id)
+    try:
+        spend()
+        roman = ai.roman(word["word"], family["language"])
+        with db() as con:
+            con.execute("UPDATE words SET roman=? WHERE id=?", (roman, word_id))
+        make_question(word, family)
+    except Exception as e:
+        print(f"Could not finish word {word_id}: {e!r}")
+
+
+def make_question(word, family):
+    """A question for the grandchild to ask on the phone, drawn from what she said when she explained the word."""
+    if not word["answer_id"]:
+        return
+    with db() as con:
+        answer = con.execute("SELECT captions FROM stories WHERE id=?", (word["answer_id"],)).fetchone()
+    captions = json.loads(answer["captions"] or "[]")
+    try:
+        asked = ai.question(word["word"], word["meaning"], captions) if captions else None
+    except Exception as e:
+        print(f"No question from her own words about word {word['id']}: {e!r}")
+        asked = None
+    if asked:
+        english, native = asked["english"], ai.translate(asked["english"], family)
+        source = {"quote": asked["quote"], "said": captions[asked["line"]]["native"]}
+    else:  # one that is always true, written by hand
+        english, native = (CALL_QUESTION[k].format(word=word["word"]) for k in ("en", family["language"]))
+        source = {}
+    prompt_id = add_prompt(family, "call", english, native=native, about=word["id"], done=DONE)
+    try:
+        source["roman"] = ai.roman(native, family["language"])
+    except SarvamError as e:
+        print(f"Could not write the question in English letters: {e!r}")
+    with db() as con:
+        con.execute("UPDATE words SET question=? WHERE id=?", (json.dumps(
+            {"prompt_id": prompt_id, "english": english, "native": native, **source}, ensure_ascii=False), word["id"]))
+
+
+def with_list(job):
+    """The answer that used the family's list. If that failed, the ordinary captions are used and the reason is kept."""
+    try:
+        return job.result()
+    except Exception as e:
+        print(f"Listening with the family's list failed: {e!r}")
+        return Heard.of("", error=str(e) if isinstance(e, SarvamError) else "Something went wrong.")
+
+
+def note_tries(con, story, words, terms, vocabulary_id, spans, plain, taught):
+    """Write down which of the family's words the AI caught in a new recording, without the list and with it."""
+    sent = {lexicon.key(t) for t in terms}
+
+    def where(answers, spellings):
+        for (a, b), heard in zip(spans, answers):
+            said = heard.words or [{"text": t, "start": None, "end": None} for t in heard.split()]
+            for spelling in spellings:
+                if at := lexicon.find(spelling, [w["text"] for w in said]):
+                    times = [w[k] for w in said[slice(*at)] for k in ("start", "end") if w[k] is not None]
+                    return [a / 16000 + t for t in (min(times), max(times))] if times else [a / 16000, b / 16000]
+
+    for word in words:
+        about_it = word["id"] == story["about"] and story["question_kind"]
+        # Speech from before she approved the word, and her own explanation of it, are what it was taught from.
+        if word["created"] > story["created"] or about_it == "word":
+            continue
+        alone = where(plain, word["spellings"])
+        listed = any(lexicon.key(s) in sent for s in word["spellings"])
+        helped = where(taught, word["spellings"]) if listed else None
+        if alone or helped or about_it == "use":
+            tried = listed and (helped or not any(h.error for h in taught))
+            con.execute("INSERT INTO tries (word_id, student, story_id, start, \"end\", plain, taught, vocabulary_id, created) "
+                        "VALUES (?,'ai',?,?,?,?,?,?,?)",
+                        (word["id"], story["id"], *(helped or alone or (None, None)), bool(alone),
+                         bool(helped) if tried else None, vocabulary_id if tried else None, now()))
 
 
 def process(story_id):
     """Turn a saved recording into captions, a title, topics and follow-up questions."""
     with db() as con:
-        row = con.execute("""SELECT s.*, f.language, p.english AS question, p.kind AS question_kind FROM stories s
+        row = con.execute("""SELECT s.*, f.language, p.english AS question, p.kind AS question_kind, p.about FROM stories s
                              JOIN families f ON f.id = s.family_id
                              LEFT JOIN prompts p ON p.id = s.prompt_id WHERE s.id=?""", (story_id,)).fetchone()
     try:
         samples = read_wav((AUDIO / row["audio"]).read_bytes())
         spans = split_on_pauses(samples)
+        with db() as con:
+            con.execute("BEGIN IMMEDIATE")  # two recordings at once must not both save a new version of the list
+            words = store.approved_words(con, row["family_id"])
+            version = store.current_list(con, row["family_id"], now())
+        terms = json.loads(version["terms"]) if version else []
 
-        def listen(english):
-            return pieces_pool.map(lambda job: ai.listen(write_wav(samples[slice(*job[1])]), row["language"],
-                                                         english, job[0]), enumerate(spans))
+        def listen(english=False, terms=()):
+            return [pieces_pool.submit(ai.listen, write_wav(samples[a:b]), row["language"], english, i, terms)
+                    for i, (a, b) in enumerate(spans)]
+
+        # The same recording goes out without the family's list and with it, so every story shows what the list changed.
+        plain, taught, english = listen(), listen(terms=terms) if terms else [], listen(english=True)
+        plain, taught, english = [j.result() for j in plain], [with_list(j) for j in taught], [j.result() for j in english]
 
         captions = []
-        for (a, b), native, english in zip(spans, listen(False), listen(True)):
-            if native or english:
-                captions += caption_lines(a / 16000, b / 16000, native, english)
+        for i, (a, b) in enumerate(spans):
+            native = taught[i] if taught and taught[i] else plain[i]
+            if native or english[i]:
+                captions += time_words(caption_lines(a / 16000, b / 16000, native, english[i]), native.words, a / 16000)
         if not captions:
             raise SarvamError("No words could be heard in this recording.")
         try:
@@ -257,15 +433,24 @@ def process(story_id):
             con.execute("UPDATE stories SET status='ready', error=NULL, title=?, topics=?, follow_ups=?, captions=? "
                         "WHERE id=?", (card["title"], json.dumps(card["topics"]), json.dumps(card["follow_ups"]),
                                        json.dumps(captions, ensure_ascii=False), story_id))
-        if row["question_kind"] == "word":
-            save_meaning(row, captions)
-        else:
-            find_words(row, captions)
+            con.execute("DELETE FROM listens WHERE story_id=?", (story_id,))
+            for mode, answers in (("plain", plain), ("taught", taught), ("english", english)):
+                for (a, b), heard in zip(spans, answers):
+                    con.execute("INSERT INTO listens (story_id, start, \"end\", mode, vocabulary_id, model, transcript, ms, "
+                                "request, error, created) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                                (story_id, a / 16000, b / 16000, mode, version["id"] if mode == "taught" else None,
+                                 heard.model, str(heard), heard.ms, heard.request, heard.error, now()))
+            note_tries(con, row, words, terms, version and version["id"], spans, plain, taught)
     except Exception as e:
         print(f"Could not process story {story_id}: {e!r}")
         message = str(e) if isinstance(e, SarvamError) else "Something went wrong while writing the captions."
         with db() as con:
             con.execute("UPDATE stories SET status='failed', error=? WHERE id=?", (message, story_id))
+        return
+    try:  # the story is safe by now, whatever happens to its words
+        (save_meaning if row["question_kind"] == "word" else find_words)(row, captions)
+    except Exception as e:
+        print(f"Could not finish the words of story {story_id}: {e!r}")
 
 
 # ---- Pages ----
@@ -312,26 +497,50 @@ def create_family(new: NewFamily):
     return {"kid_link": f"/k/{kid_token}"}
 
 
+# How each kind of question is put to the elder: what is said before it and after it, and how they answer.
+ASKED = {
+    "daily": (["daily"], ["howto"], "voice"),
+    "kid": (["from"], ["howto"], "voice"),
+    "use": (["from"], ["howto"], "voice"),
+    "word": (["from"], ["howto"], "voice"),
+    "spelling": (["spelling"], ["yes_no"], "yes_no"),
+    "form": (["form"], ["yes_no"], "yes_no"),
+    "meaning": (["meaning"], ["yes_no"], "yes_no"),
+    "try": (["try"], ["judge"], "yes_no"),  # around the grandchild's own voice
+}
+HER_OWN_VOICE = (["said"], ["explain", "howto"], "voice")  # the word as she said it, cut out of the story
+
+
+def elder_prompts(family):
+    with db() as con:
+        # What the grandchild said comes before today's question.
+        rows = con.execute("""SELECT p.id, p.kind, p.native, w.clip_start FROM prompts p
+                              LEFT JOIN words w ON p.kind='word' AND w.id = p.about
+                              WHERE p.family_id=? AND p.done=0 AND (p.kind!='daily' OR p.day=?)
+                              ORDER BY p.kind='daily', p.id""", (family["id"], today())).fetchall()
+    prompts = []
+    for row in rows:
+        before, after, answer = HER_OWN_VOICE if row["clip_start"] is not None else ASKED[row["kind"]]
+        prompts.append({k: row[k] for k in ("id", "kind", "native")} | {"before": before, "after": after, "answer": answer})
+    return prompts
+
+
 @app.get("/api/f/{token}")
 def state(token: str):
     family = family_for(token)
     shared = {k: family[k] for k in ("role", "elder_name", "kid_name", "language")}
     shared["language_name"] = LANGUAGES[family["language"]]["name"]
-    shared["practice"] = isinstance(ai, Practice)
+    shared |= {"practice": isinstance(ai, Practice), "ready": ready(), "consent_at": family["consent_at"]}
 
     if family["role"] == "elder":
         problem = None
         try:
-            ensure_daily(family)
+            if family["consent_at"]:
+                ensure_daily(family)
         except (SarvamError, HTTPException) as e:
             problem = getattr(e, "detail", None) or str(e)
-        with db() as con:
-            # What the grandchild said comes before today's question.
-            prompts = con.execute("SELECT id, kind, native FROM prompts WHERE family_id=? AND done=0 "
-                                  "AND (kind!='daily' OR day=?) ORDER BY kind='daily', id",
-                                  (family["id"], today())).fetchall()
-        lines = {k: v.replace("{kid}", family["kid_name"]) for k, v in GUIDE[family["language"]].items()}
-        return shared | {"guide": lines, "prompts": [dict(p) for p in prompts], "problem": problem}
+        lines = {key: guide_text(family, key) for key in GUIDE[family["language"]]}
+        return shared | {"guide": lines, "prompts": elder_prompts(family), "problem": problem}
 
     with db() as con:
         stories = con.execute("""SELECT s.id, s.seconds, s.status, s.error, s.title, s.topics, s.follow_ups,
@@ -340,26 +549,43 @@ def state(token: str):
                                  WHERE s.family_id=? ORDER BY s.id DESC""", (family["id"],)).fetchall()
         sent = con.execute("SELECT id, english, native, story_id, done, created FROM prompts "
                            "WHERE family_id=? AND kind='kid' ORDER BY id", (family["id"],)).fetchall()
-        words = con.execute("SELECT * FROM words WHERE family_id=? AND status!='dismissed' ORDER BY id DESC",
-                            (family["id"],)).fetchall()
+        words = store.read_words(con, family["id"])
+        listed = con.execute("SELECT version, terms, created FROM vocabularies WHERE family_id=? ORDER BY version DESC",
+                             (family["id"],)).fetchone()
     return shared | {
         "elder_link": f"/n/{family['elder_token']}",
         "call_link": f"/c/{family['elder_token']}",
         "stories": [dict(s) | {k: json.loads(s[k] or "[]") for k in ("topics", "follow_ups", "captions")}
                     for s in stories],
         "sent": [dict(m) for m in sent],
-        "words": [{k: w[k] for k in w.keys() if k != "family_id"} for w in words],
+        "words": words,
+        "list": dict(listed) | {"terms": json.loads(listed["terms"])} if listed else None,
     }
+
+
+class YesNo(BaseModel):
+    yes: bool
+
+
+@app.post("/api/f/{token}/consent")
+def consent(token: str, answer: YesNo):
+    """Only the elder can agree to be recorded. Either of them can stop it."""
+    family = family_for(token, "elder" if answer.yes else None)
+    with db() as con:
+        con.execute("UPDATE families SET consent_at=? WHERE id=?", (now() if answer.yes else None, family["id"]))
+    return {"ok": True}
 
 
 @app.post("/api/f/{token}/stories")
 async def add_story(token: str, audio: UploadFile = File(), prompt_id: int | None = Form(None)):
     family = family_for(token, "elder")
+    check_consent(family)
     data, samples = await uploaded_samples(audio)
     spend()
     with db() as con:
         if prompt_id is not None:
-            if not con.execute("SELECT 1 FROM prompts WHERE id=? AND family_id=?", (prompt_id, family["id"])).fetchone():
+            if not con.execute("SELECT 1 FROM prompts WHERE id=? AND family_id=? AND kind IN ('daily','kid','word','use')",
+                               (prompt_id, family["id"])).fetchone():
                 raise HTTPException(404, "That question no longer exists.")
             con.execute("UPDATE prompts SET done=1 WHERE id=?", (prompt_id,))
         # The recording is on disk before any AI runs, so a failure later never loses it.
@@ -373,6 +599,7 @@ async def add_story(token: str, audio: UploadFile = File(), prompt_id: int | Non
 @app.post("/api/f/{token}/stories/{story_id}/retry")
 def retry(token: str, story_id: int):
     family = family_for(token, "kid")
+    check_consent(family)
     spend()
     with db() as con:
         changed = con.execute("UPDATE stories SET status='working', error=NULL "
@@ -388,10 +615,75 @@ def finish_prompt(token: str, prompt_id: int):
     family = family_for(token, "elder")
     with db() as con:
         con.execute("UPDATE prompts SET done=1 WHERE id=? AND family_id=?", (prompt_id, family["id"]))
-        # A skipped word goes back on the list, so it can be asked another day.
+        # What she skips goes back to the grandchild, so it can be asked another day.
         con.execute("UPDATE words SET status='found' WHERE prompt_id=? AND family_id=? AND status='asked'",
                     (prompt_id, family["id"]))
+        con.execute("UPDATE tries SET sent_at=NULL WHERE verdict IS NULL AND id IN "
+                    "(SELECT about FROM prompts WHERE id=? AND family_id=? AND kind='try')", (prompt_id, family["id"]))
     return {"ok": True}
+
+
+@app.post("/api/f/{token}/prompts/{prompt_id}/answer")
+def answer_prompt(token: str, prompt_id: int, answer: YesNo):
+    """The elder's yes or no. No spelling, meaning or pronunciation is approved in any other way."""
+    family = family_for(token, "elder")
+    approved = None
+    with db() as con:
+        # Claimed first, so two taps cannot answer twice.
+        if not con.execute("UPDATE prompts SET done=1 WHERE id=? AND family_id=? AND done=0 AND kind IN "
+                           "('spelling','form','meaning','try')", (prompt_id, family["id"])).rowcount:
+            raise HTTPException(409, "That question was already answered.")
+        kind, about = con.execute("SELECT kind, about FROM prompts WHERE id=?", (prompt_id,)).fetchone()
+        if kind == "try":
+            con.execute("UPDATE tries SET verdict=?, verdict_by='elder', verdict_at=? WHERE id=?",
+                        ("yes" if answer.yes else "again", now(), about))
+        elif kind == "meaning" and answer.yes:
+            con.execute("UPDATE words SET meaning_ok_at=? WHERE id=?", (now(), about))
+        elif kind == "meaning":  # what she turned down is not kept, and the family can ask her again
+            con.execute("UPDATE words SET status='found', meaning=NULL, meaning_native=NULL WHERE id=?", (about,))
+        else:
+            con.execute("UPDATE spellings SET verdict=?, verdict_at=? WHERE id=?",
+                        ("yes" if answer.yes else "no", now(), about))
+            spelling = con.execute("SELECT * FROM spellings WHERE id=?", (about,)).fetchone()
+            if kind == "spelling" and answer.yes:
+                approved = approve(con, family, spelling)
+            elif kind == "spelling":
+                ask_next(con, spelling["word_id"])
+            store.current_list(con, family["id"], now())
+    if approved:
+        background.submit(finish_word, approved)
+    return {"prompts": elder_prompts(family)}
+
+
+HELD_FOR_WORD = """SELECT p.id, p.kind, s.text FROM prompts p LEFT JOIN spellings s ON p.kind!='meaning' AND s.id = p.about
+                   WHERE p.done=2 AND (p.kind='meaning' AND p.about=? OR p.kind IN ('spelling','form') AND s.word_id=?)"""
+
+
+def approve(con, family, spelling):
+    """From now on this is how the family writes the word, both students learn it, and it goes on the AI's list."""
+    word_id, target = spelling["word_id"], lexicon.key(spelling["text"])
+    if any(target in map(lexicon.key, w["spellings"]) for w in store.approved_words(con, family["id"]) if w["id"] != word_id):
+        # She has taught this word before, under another mishearing. The first entry stays.
+        con.execute("UPDATE words SET status='dismissed' WHERE id=?", (word_id,))
+        con.execute("UPDATE prompts SET done=1 WHERE id IN (SELECT id FROM (" + HELD_FOR_WORD + "))", (word_id, word_id))
+        return None
+    con.execute("UPDATE words SET word=?, approved_at=? WHERE id=?", (spelling["text"], now(), word_id))
+    ask_next(con, word_id, spelling["text"])
+    return word_id
+
+
+def ask_next(con, word_id, approved=None):
+    """Let go of the questions that are held for a word: the next spelling to try, or else what comes after it."""
+    held = con.execute(HELD_FOR_WORD + " ORDER BY p.id", (word_id, word_id)).fetchall()
+    spellings = [p for p in held if p["kind"] == "spelling"]
+    if not approved and spellings:
+        con.execute("UPDATE prompts SET done=0 WHERE id=?", (spellings[0]["id"],))
+        return
+    for p in held:
+        if p["kind"] == "meaning" or p["kind"] == "form" and approved and lexicon.key(p["text"]) != lexicon.key(approved):
+            con.execute("UPDATE prompts SET done=0 WHERE id=?", (p["id"],))
+        elif approved:
+            con.execute("UPDATE prompts SET done=1 WHERE id=?", (p["id"],))
 
 
 @app.post("/api/f/{token}/hear")
@@ -431,20 +723,47 @@ class NewWord(BaseModel):
     story_id: int
     line: int = Field(ge=0)
     word: str = Field(min_length=1, max_length=60)
+    at: int | None = Field(None, ge=0)  # which word of the line was tapped
+
+
+def family_word(con, family, word_id, approved=False):
+    word = con.execute("SELECT * FROM words WHERE id=? AND family_id=? AND status!='dismissed'",
+                       (word_id, family["id"])).fetchone()
+    if not word:
+        raise HTTPException(404, "That word no longer exists.")
+    if approved and not word["approved_at"]:
+        raise HTTPException(409, f"{family['elder_name']} has not approved that word yet.")
+    return word
+
+
+def family_story(con, family, story_id):
+    story = con.execute("SELECT * FROM stories WHERE id=? AND family_id=?", (story_id, family["id"])).fetchone()
+    if not story:
+        raise HTTPException(404, "That story no longer exists.")
+    return story
+
+
+def real_word(text):
+    if not lexicon.key(text):
+        raise HTTPException(400, "Write the word first.")
+    return text.strip()
 
 
 @app.post("/api/f/{token}/words")
 def new_word(token: str, new: NewWord):
     """A word the family noticed. It may be missing from the captions, because rare words are often misheard."""
-    family = family_for(token, "kid")
-    if not new.word.strip():
-        raise HTTPException(400, "Write the word first.")
+    family, text = family_for(token, "kid"), real_word(new.word)
     with db() as con:
         story = con.execute("SELECT * FROM stories WHERE id=? AND family_id=?", (new.story_id, family["id"])).fetchone()
         captions = json.loads(story["captions"] or "[]") if story else []
         if new.line >= len(captions):
             raise HTTPException(404, "That line no longer exists.")
-        return {"id": add_word(con, story, captions[new.line], new.word.strip())}
+        if known := store.same_word(con, family["id"], text):
+            con.execute("UPDATE words SET status='found' WHERE id=? AND status='dismissed'", (known,))
+            return {"id": known}
+        said = captions[new.line].get("words", [])
+        at = (new.at, new.at + 1) if new.at is not None and new.at < len(said) else lexicon.find(text, [w["text"] for w in said])
+        return {"id": add_word(con, story, captions[new.line], text, at=at)}
 
 
 class Ask(BaseModel):
@@ -453,20 +772,25 @@ class Ask(BaseModel):
 
 @app.post("/api/f/{token}/words/{word_id}/ask")
 def ask_word(token: str, word_id: int, ask: Ask):
-    """Put the question to the elder, with the spelling the family confirmed."""
-    family = family_for(token, "kid")
-    word = ask.word.strip()
-    if not word:
-        raise HTTPException(400, "Write the word first.")
+    """Ask the elder what a word means. They hear themselves saying it, so a wrong spelling here does no harm."""
+    family, text = family_for(token, "kid"), real_word(ask.word)
     with db() as con:
         # Claimed first, so two taps cannot ask twice.
-        if not con.execute("UPDATE words SET status='asked', word=? WHERE id=? AND family_id=? AND status='found'",
-                           (word, word_id, family["id"])).rowcount:
+        if not con.execute("UPDATE words SET status='asked', word=CASE WHEN approved_at IS NULL THEN ? ELSE word END "
+                           "WHERE id=? AND family_id=? AND status='found'", (text, word_id, family["id"])).rowcount:
             raise HTTPException(409, "That word is not waiting to be asked.")
+        word = con.execute("SELECT w.*, s.audio FROM words w JOIN stories s ON s.id = w.story_id WHERE w.id=?",
+                           (word_id,)).fetchone()
     try:
-        spend()
-        prompt_id = add_prompt(family, "word", WORD_QUESTION["en"].format(word=word),
-                               native=WORD_QUESTION[family["language"]].format(word=word))
+        voice = None
+        if word["clip_start"] is None:
+            spend()
+        else:
+            voice = cut(read_wav((AUDIO / word["audio"]).read_bytes()), word["clip_start"], word["clip_end"])
+            for key in HER_OWN_VOICE[0] + HER_OWN_VOICE[1]:
+                guide_audio(family, key)  # her voice alone would not be a question
+        prompt_id = add_prompt(family, "word", WORD_QUESTION["en"].format(word=word["word"]), about=word_id, voice=voice,
+                               native=WORD_QUESTION[family["language"]].format(word=word["word"]))
     except Exception:
         with db() as con:
             con.execute("UPDATE words SET status='found' WHERE id=?", (word_id,))
@@ -480,10 +804,243 @@ def ask_word(token: str, word_id: int, ask: Ask):
 def dismiss_word(token: str, word_id: int):
     family = family_for(token, "kid")
     with db() as con:
-        con.execute("UPDATE words SET status='dismissed' WHERE id=? AND family_id=? AND status='found'",
-                    (word_id, family["id"]))
+        con.execute("UPDATE words SET status='dismissed' WHERE id=? AND family_id=? AND status='found' "
+                    "AND approved_at IS NULL", (word_id, family["id"]))
     return {"ok": True}
 
+
+class Check(BaseModel):
+    word: str | None = Field(None, max_length=60)  # a spelling typed by the family, when none of the others was right
+
+
+@app.post("/api/f/{token}/words/{word_id}/check")
+def check_word(token: str, word_id: int, check: Check):
+    """Put a spelling or the meaning to the elder again. Typing it does not make it official. Their yes does."""
+    family = family_for(token, "kid")
+    with db() as con:
+        word = family_word(con, family, word_id)
+        if word["status"] != "explained":
+            raise HTTPException(409, f"{family['elder_name']} has not explained that word yet.")
+        kind = "meaning" if word["approved_at"] else "spelling"
+        skipped = con.execute(
+            "SELECT p.id FROM prompts p LEFT JOIN spellings s ON s.id = p.about WHERE p.family_id=? AND p.kind=? AND "
+            "(p.kind='meaning' AND p.about=? AND p.native=? OR p.kind='spelling' AND s.word_id=? AND s.verdict IS NULL) "
+            "ORDER BY p.done=0 DESC, p.id DESC",
+            (family["id"], kind, word_id, word["meaning_native"], word_id)).fetchone()
+        if skipped and not check.word:
+            con.execute("UPDATE prompts SET done=0 WHERE id=?", (skipped["id"],))
+            return {"ok": True}
+        if kind == "spelling" and check.word:  # the family's own spelling replaces whatever was waiting
+            con.execute("UPDATE prompts SET done=1 WHERE kind='spelling' AND about IN "
+                        "(SELECT id FROM spellings WHERE word_id=?)", (word_id,))
+    if kind == "spelling":
+        add_spelling(family, word_id, "spelling", real_word(check.word or word["word"]), "typed")
+    elif not word["meaning_ok_at"]:
+        read_meaning_back(word_id)
+    return {"ok": True}
+
+
+@app.post("/api/f/{token}/words/{word_id}/use")
+def use_word(token: str, word_id: int):
+    """Ask the elder for a new sentence with a word they taught, so the AI can be tried on speech it has never heard."""
+    family = family_for(token, "kid")
+    with db() as con:
+        word = family_word(con, family, word_id, approved=True)
+        if con.execute("SELECT 1 FROM prompts WHERE kind='use' AND about=? AND done=0", (word_id,)).fetchone():
+            raise HTTPException(409, f"{family['elder_name']} has already been asked.")
+    spend()
+    add_prompt(family, "use", USE_QUESTION["en"].format(word=word["word"]), about=word_id,
+               native=USE_QUESTION[family["language"]].format(word=word["word"]))
+    return {"ok": True}
+
+
+@app.post("/api/f/{token}/words/{word_id}/list")
+def on_list(token: str, word_id: int, answer: YesNo):
+    """Take a word off the AI's list, for example because the AI now writes it where it was not said, or put it back."""
+    family = family_for(token, "kid")
+    with db() as con:
+        family_word(con, family, word_id, approved=True)
+        con.execute("UPDATE words SET off_list_at=? WHERE id=?", (None if answer.yes else now(), word_id))
+        store.current_list(con, family["id"], now())
+    return {"ok": True}
+
+
+@app.post("/api/f/{token}/words/{word_id}/question")
+def call_question(token: str, word_id: int):
+    """Make the question for the phone call, if that did not work when the word was approved."""
+    family = family_for(token, "kid")
+    with db() as con:
+        word = family_word(con, family, word_id, approved=True)
+    if not word["question"]:
+        spend()
+        make_question(word, family)
+    return {"ok": True}
+
+
+@app.post("/api/f/{token}/words/{word_id}/asked")
+def asked_on_phone(token: str, word_id: int, answer: YesNo):
+    """The grandchild says they asked it on a call. Nothing here can know that, so it is only ever their word for it."""
+    family = family_for(token, "kid")
+    with db() as con:
+        family_word(con, family, word_id, approved=True)
+        con.execute("UPDATE words SET asked_at=? WHERE id=?", (now() if answer.yes else None, word_id))
+    return {"ok": True}
+
+
+# ---- The first student: the grandchild ----
+
+@app.post("/api/f/{token}/words/{word_id}/tries")
+async def practise(token: str, word_id: int, audio: UploadFile = File()):
+    """The grandchild says the word. This stays in the family and is never sent to Sarvam."""
+    family = family_for(token, "kid")
+    data, samples = await uploaded_samples(audio)
+    if len(samples) > MAX_TRY * 16000:
+        raise BadAudio(f"Say just the word. That was longer than {MAX_TRY} seconds.")
+    with db() as con:
+        family_word(con, family, word_id, approved=True)
+        return {"id": con.execute("INSERT INTO tries (word_id, student, audio, created) VALUES (?,'grandchild',?,?)",
+                                  (word_id, save_audio(data), now())).lastrowid}
+
+
+def family_try(con, family, try_id, student):
+    row = con.execute("SELECT t.*, w.word, w.family_id FROM tries t JOIN words w ON w.id = t.word_id "
+                      "WHERE t.id=? AND w.family_id=? AND t.student=?", (try_id, family["id"], student)).fetchone()
+    if not row:
+        raise HTTPException(404, "That recording no longer exists.")
+    return row
+
+
+@app.post("/api/f/{token}/tries/{try_id}/send")
+def send_try(token: str, try_id: int):
+    """Let the elder hear the grandchild's own voice saying the word."""
+    family = family_for(token, "kid")
+    with db() as con:
+        mine = family_try(con, family, try_id, "grandchild")
+        if not con.execute("UPDATE tries SET sent_at=? WHERE id=? AND sent_at IS NULL", (now(), try_id)).rowcount:
+            raise HTTPException(409, f"{family['elder_name']} already has that one.")
+    add_prompt(family, "try", mine["word"], native=mine["word"], about=try_id, voice=(AUDIO / mine["audio"]).read_bytes())
+    return {"ok": True}
+
+
+# ---- The second student: Sarvam's speech recognition ----
+
+@app.post("/api/f/{token}/tries/{try_id}/verdict")
+def check_ai(token: str, try_id: int, answer: YesNo):
+    """Was the word really said there? A person has to listen, because the AI cannot mark its own work."""
+    family = family_for(token, "kid")
+    with db() as con:
+        family_try(con, family, try_id, "ai")
+        con.execute("UPDATE tries SET verdict=?, verdict_by='grandchild', verdict_at=? WHERE id=?",
+                    ("said" if answer.yes else "not said", now(), try_id))
+        store.current_list(con, family["id"], now())
+    return {"ok": True}
+
+
+class Missed(BaseModel):
+    story_id: int
+    line: int = Field(ge=0)
+    at: int = Field(ge=0)
+
+
+@app.post("/api/f/{token}/words/{word_id}/missed")
+def ai_missed(token: str, word_id: int, missed: Missed):
+    """The family heard the word where the AI wrote something else. Without this, only its successes would be counted."""
+    family = family_for(token, "kid")
+    with db() as con:
+        word, story = family_word(con, family, word_id, approved=True), family_story(con, family, missed.story_id)
+        captions = json.loads(story["captions"] or "[]")
+        if missed.line >= len(captions) or missed.at >= len(captions[missed.line].get("words", [])):
+            raise HTTPException(404, "That line no longer exists.")
+        if word["approved_at"] > story["created"] or story["id"] == word["answer_id"]:
+            raise HTTPException(409, "That recording is from before the word was taught, so it is not a test.")
+        said = captions[missed.line]["words"][missed.at]
+        listened = con.execute("SELECT id FROM tries WHERE student='ai' AND word_id=? AND story_id=?",
+                               (word_id, story["id"])).fetchone()
+        if not listened:
+            used = con.execute("SELECT vocabulary_id FROM listens WHERE story_id=? AND mode='taught' AND error IS NULL",
+                               (story["id"],)).fetchone()
+            terms = json.loads(con.execute("SELECT terms FROM vocabularies WHERE id=?", (used[0],)).fetchone()[0]) if used else []
+            listed = any(lexicon.key(s[0]) in map(lexicon.key, terms) for s in con.execute(
+                "SELECT text FROM spellings WHERE word_id=? AND verdict='yes'", (word_id,)))
+            listened = {"id": con.execute(
+                "INSERT INTO tries (word_id, student, story_id, start, \"end\", plain, taught, vocabulary_id, created) "
+                "VALUES (?,'ai',?,?,?,0,?,?,?)", (word_id, story["id"], said["start"], said["end"], 0 if listed else None,
+                                                 used[0] if listed else None, now())).lastrowid}
+        con.execute("UPDATE tries SET verdict='said', verdict_by='grandchild', verdict_at=? WHERE id=?", (now(), listened["id"]))
+        store.current_list(con, family["id"], now())
+    return {"ok": True}
+
+
+@app.get("/api/f/{token}/stories/{story_id}/report")
+def report(token: str, story_id: int):
+    """What speech recognition wrote for one recording, without the family's list and with it, as it was when it ran."""
+    family = family_for(token, "kid")
+    with db() as con:
+        story = family_story(con, family, story_id)
+        rows = con.execute("SELECT l.*, v.version, v.terms FROM listens l LEFT JOIN vocabularies v ON v.id = l.vocabulary_id "
+                           "WHERE l.story_id=? ORDER BY l.start", (story_id,)).fetchall()
+    sample = any(r["model"] == "practice" for r in rows)
+
+    def side(mode):
+        mine = [r for r in rows if r["mode"] == mode]
+        if not mine:
+            return None
+        seconds = sum(r["end"] - r["start"] for r in mine)
+        return {"text": " ".join(r["transcript"] for r in mine).strip(), "requests": len(mine),
+                "error": next((r["error"] for r in mine if r["error"]), None),
+                "version": mine[0]["version"], "terms": json.loads(mine[0]["terms"] or "[]"),
+                # A sample took no time and cost nothing, so it has neither.
+                "ms": None if sample else max(r["ms"] for r in mine),
+                "rupees": None if sample else round(seconds / 60 * RUPEES_A_MINUTE["saaras:v4"], 3)}
+
+    return {"sample": sample, "seconds": story["seconds"], "created": story["created"], "consent_at": family["consent_at"],
+            "plain": side("plain"), "taught": side("taught")}
+
+
+# ---- Deleting ----
+
+@app.delete("/api/f/{token}/stories/{story_id}")
+def delete_story(token: str, story_id: int):
+    family = family_for(token, "kid")
+    with db() as con:
+        files = store.delete_story(con, family_story(con, family, story_id))
+        store.current_list(con, family["id"], now())
+    remove_audio(files)
+    return {"ok": True}
+
+
+@app.delete("/api/f/{token}/words/{word_id}")
+def delete_word(token: str, word_id: int):
+    family = family_for(token, "kid")
+    with db() as con:
+        files = store.delete_word(con, family_word(con, family, word_id))
+        store.current_list(con, family["id"], now())
+    remove_audio(files)
+    return {"ok": True}
+
+
+@app.delete("/api/f/{token}/tries/{try_id}")
+def delete_try(token: str, try_id: int):
+    family = family_for(token, "kid")
+    with db() as con:
+        mine = family_try(con, family, try_id, "grandchild")
+        files = [mine["audio"], *store.delete_prompts(con, "family_id=? AND kind='try' AND about=?", family["id"], try_id)]
+        con.execute("DELETE FROM tries WHERE id=?", (try_id,))
+    remove_audio(files)
+    return {"ok": True}
+
+
+@app.delete("/api/f/{token}")
+def delete_family(token: str):
+    """Everything the family ever recorded or wrote. Sarvam's own copies are not ours to delete."""
+    family = family_for(token, "kid")
+    with db() as con:
+        files = store.delete_family(con, family["id"])
+    remove_audio([*files, *(guide_path(family, key).name for key in GUIDE[family["language"]])])
+    return {"ok": True}
+
+
+# ---- Sound ----
 
 @app.get("/api/f/{token}/guide/{key}")
 def play_guide(token: str, key: str):
@@ -493,14 +1050,28 @@ def play_guide(token: str, key: str):
     return FileResponse(guide_audio(family, key), media_type="audio/wav")
 
 
+@app.get("/api/f/{token}/stories/{story_id}/clip")
+def clip(token: str, story_id: int, start: float, end: float):
+    """A moment of a recording, such as one word in her own voice."""
+    family = family_for(token)
+    if not 0 <= start < end <= start + 30:
+        raise HTTPException(400, "That is not a moment of this recording.")
+    with db() as con:
+        story = family_story(con, family, story_id)
+    return Response(cut(read_wav((AUDIO / story["audio"]).read_bytes()), start, end), media_type="audio/wav")
+
+
 @app.get("/api/f/{token}/audio/{kind}/{item_id}")
 def play(token: str, kind: str, item_id: int):
     family = family_for(token)
-    table = {"story": "stories", "prompt": "prompts"}.get(kind)
-    if not table:
+    query = {"story": "SELECT audio FROM stories WHERE id=? AND family_id=?",
+             "prompt": "SELECT audio FROM prompts WHERE id=? AND family_id=?",
+             "try": "SELECT t.audio FROM tries t JOIN words w ON w.id = t.word_id "
+                    "WHERE t.id=? AND w.family_id=? AND t.audio IS NOT NULL"}.get(kind)
+    if not query:
         raise HTTPException(404)
     with db() as con:
-        row = con.execute(f"SELECT audio FROM {table} WHERE id=? AND family_id=?", (item_id, family["id"])).fetchone()
+        row = con.execute(query, (item_id, family["id"])).fetchone()
     if not row:
         raise HTTPException(404)
     return FileResponse(AUDIO / row["audio"], media_type="audio/wav")
