@@ -1,12 +1,22 @@
-# Nani
+# Hello Nani
 
-Grandparents tell stories in Telugu, Hindi, Tamil or Bengali. Grandchildren hear the original voice with English captions, reply in English, and the grandparent hears that reply in their own language. Every story goes into a searchable family archive.
+**A talking family dictionary of the old words our grandparents use, explained in their own voice.**
 
-The grandparent never has to read or type. One tap starts it, every step is spoken in their language, and a recording sends itself when they stop.
+![Nani tells a story in Telugu. The app finds a word the family doesn't know, she explains it, and her voice becomes the entry.](docs/story.jpg)
 
 **Nani's words.** The app looks through each story for old and regional words, and gives the AI's guess at each meaning. A family member listens, fixes the spelling, and asks. The grandparent hears the question and explains it by talking, and the entry in the family's dictionary comes from that explanation, with the recording beside it.
 
+![The dictionary page, shown with sample data](docs/dictionary.png)
+
+The words sit inside a family story archive. Grandparents tell stories in Telugu, Hindi, Tamil or Bengali. Grandchildren hear the original voice with English captions, reply in English, and the grandparent hears that reply in their own language. Every story goes into a searchable family archive.
+
+The grandparent never has to read or type. One tap starts it, every step is spoken in their language, and a recording sends itself when they stop.
+
 Built for the Sarvam year-end hackathon, Call Family More track.
+
+## Where it stands
+
+Working with sample data and covered by tests: finding words, asking, explaining and the dictionary. Story captions, translation and speech have also been run against the real Sarvam APIs in all four languages. Not done yet: testing the word finding on real recordings of elders, a public link, and ringing an ordinary phone. The Practice call button only plays such a call out in the browser.
 
 ## Run it
 
