@@ -8,7 +8,7 @@ import time
 from sarvamai import SarvamAI
 from sarvamai.core.api_error import ApiError
 
-from languages import LANGUAGES
+from languages import LANGUAGES, SPEECH
 
 RESPECTFUL_YOU = {"te-IN": "మీరు", "hi-IN": "आप", "ta-IN": "நீங்க", "bn-IN": "আপনি"}
 # Never acceptable to an elder. The chat model slips into these now and then.
@@ -125,7 +125,7 @@ class Sarvam:
             language_code=language,
             model=model,
             speaker=speaker,
-            pace=0.9,  # a little slower than normal speech, for older ears
+            **SPEECH,
             enable_preprocessing=True,
             output_audio_codec="wav",
         )

@@ -14,8 +14,6 @@ The grandparent never has to read or type. One tap starts it, every step is spok
 
 Built for the Sarvam year-end hackathon, Call Family More track.
 
-[Watch the demo (1 min 32 s)](docs/demo.mp4). It shows the story exchange running on Sarvam, before Nani's words was added. A computer voice stands in for Nani.
-
 ## Where it stands
 
 Working with sample data and covered by tests: finding words, asking, explaining and the dictionary. Story captions, translation and speech have also been run against the real Sarvam APIs in all four languages. Not done yet: testing the word finding on real recordings of elders, a public link, and ringing an ordinary phone. The Practice call button only plays such a call out in the browser.

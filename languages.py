@@ -7,6 +7,8 @@
 # chat_translates: the chat model translates replies instead. Hindi verbs change with the gender of the
 # person spoken to, and only the chat model can be told that. In Telugu it kept the meaning better and left
 # less English. In Tamil and Bengali it got tense and politeness wrong, so they keep the translation model.
+# The Telugu voice was picked by ear, with these settings. Slower speech at the default expression sounded robotic.
+SPEECH = {"pace": 1.0, "temperature": 0.8}
 LANGUAGES = {
     "te-IN": {
         "name": "Telugu",
@@ -14,7 +16,7 @@ LANGUAGES = {
         "translate_mode": "classic-colloquial",
         "chat_translates": True,
         "voices": {
-            "Female": ("bulbul:v4-flash", "kavitha_te_conversation"),
+            "Female": ("bulbul:v4-flash", "pooja_te_conversation"),
             "Male": ("bulbul:v4-flash", "tarun_te_narration"),
         },
     },

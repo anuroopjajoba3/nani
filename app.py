@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from audio import BadAudio, caption_lines, read_wav, split_on_pauses, write_wav
 from guide import GUIDE
-from languages import LANGUAGES
+from languages import LANGUAGES, SPEECH
 from questions import QUESTIONS, WORD_QUESTION
 
 ROOT = Path(__file__).parent
@@ -168,7 +168,7 @@ def guide_audio(family, key):
     """The path of a spoken instruction. Each one is made once, then reused."""
     text = GUIDE[family["language"]][key].replace("{kid}", family["kid_name"])
     # Practice chimes are kept apart, so they are not mistaken for real speech once a key is added.
-    voice = f"{type(ai).__name__}|{LANGUAGES[family['language']]['voices'][family['voice']]}|{text}"
+    voice = f"{type(ai).__name__}|{LANGUAGES[family['language']]['voices'][family['voice']]}|{SPEECH}|{text}"
     path = AUDIO / f"guide-{hashlib.sha256(voice.encode()).hexdigest()[:24]}.wav"
     if not path.exists():
         spend()
