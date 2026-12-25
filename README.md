@@ -2,17 +2,19 @@
 
 **A talking family dictionary of the old words our grandparents use, explained in their own voice.**
 
-![Nani tells a story in Telugu. The app finds a word the family doesn't know, she explains it, and her voice becomes the entry.](docs/story.jpg)
+![Nani tells a story in Telugu. The app finds a word the family doesn't know, she explains it, and her voice becomes the entry.](docs/nanis-words-story.jpg)
 
 **Nani's words.** The app looks through each story for old and regional words, and gives the AI's guess at each meaning. A family member listens, fixes the spelling, and asks. The grandparent hears the question and explains it by talking, and the entry in the family's dictionary comes from that explanation, with the recording beside it.
 
-![The dictionary page, shown with sample data](docs/dictionary.png)
+![The dictionary page, shown with sample data](docs/nanis-words-dictionary.png)
 
 The words sit inside a family story archive. Grandparents tell stories in Telugu, Hindi, Tamil or Bengali. Grandchildren hear the original voice with English captions, reply in English, and the grandparent hears that reply in their own language. Every story goes into a searchable family archive.
 
 The grandparent never has to read or type. One tap starts it, every step is spoken in their language, and a recording sends itself when they stop.
 
 Built for the Sarvam year-end hackathon, Call Family More track.
+
+[Watch the demo (1 min 32 s)](docs/demo.mp4). It shows the story exchange running on Sarvam, before Nani's words was added. A computer voice stands in for Nani.
 
 ## Where it stands
 
