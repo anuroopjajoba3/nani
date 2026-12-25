@@ -17,8 +17,7 @@ ANSWERS = {  # what the chat model says, by the name of the form it has to fill 
     "story_card": {"title": "A mortar", "topics": ["food"], "follow_ups": ["Who made it?"]},
     "rare_words": {"words": [{"word": "రోడ్డులో", "line": 0, "guess": "on the road"}]},
     "meaning": {"explained": True, "meaning": "A big stone with a hollow."},
-    "read_back": {"meaning": "మధ్యలో గుంట ఉన్న పెద్ద రాయి."},
-    "spellings": {"words": ["రోలు", "రోడ్డు"], "form": "రోట్లో"},
+    "spellings": {"words": ["రోలు", "రోడ్డు"], "sentence": "మా అమ్మ రోట్లో పచ్చడి నూరేది."},
     "call_question": {"line": 0, "quote": "big stone", "question": "Who made it?"},
 }
 

@@ -244,8 +244,10 @@ def save_meaning(answer, captions):
         word = con.execute("SELECT * FROM words WHERE prompt_id=?", (answer["prompt_id"],)).fetchone()
     if not word:
         return
+    # How the word is written comes first, because a meaning built on a misheard word can go wrong too.
+    ideas = {"words": [], "form": None} if word["approved_at"] else suggestions(word, captions, answer["language"])
     try:
-        meaning = ai.explain(word["word"], word["line"], captions)
+        meaning = ai.explain((ideas["words"] or [word["word"]])[0], word["line"], captions)
     except Exception as e:
         print(f"Could not write the meaning of word {word['id']}: {e!r}")
         meaning = None
@@ -253,12 +255,21 @@ def save_meaning(answer, captions):
         con.execute("UPDATE words SET status=?, meaning=?, meaning_native=NULL, meaning_ok_at=NULL, question=NULL, "
                     "answer_id=? WHERE id=?", ("explained" if meaning else "found", meaning, answer["id"], word["id"]))
     if meaning:
-        prepare_checks(word["id"], captions)
+        prepare_checks(word["id"], captions, ideas)
         if word["approved_at"]:
             finish_word(word["id"])
 
 
-def prepare_checks(word_id, captions):
+def suggestions(word, captions, language):
+    """How a misheard word may really be written. If that fails, she is asked about the spelling the family has."""
+    try:
+        return ai.spellings(word["word"], word["line"], captions, language)
+    except Exception as e:
+        print(f"No suggestions for word {word['id']}: {e!r}")
+        return {"words": [], "form": None}
+
+
+def prepare_checks(word_id, captions, ideas):
     """Get ready what the elder must agree to: how the word is written, read aloud, and then its meaning.
 
     All the questions are made before the first one is asked. So the elder never waits between two of them, and an
@@ -269,11 +280,6 @@ def prepare_checks(word_id, captions):
         read_meaning_back(word_id)
     else:
         said = " ".join([word["line"], *(c["native"] for c in captions)])
-        try:
-            ideas = ai.spellings(word["word"], word["line"], captions, family["language"])
-        except Exception as e:
-            print(f"No suggestions for word {word_id}: {e!r}")
-            ideas = {"words": [], "form": None}
         # A spelling the family typed goes first. Otherwise it is only what speech recognition wrote, so it goes last.
         typed = not lexicon.heard([word["word"]], word["heard_as"]) if word["heard_as"] else not word["guess"]
         options = {}
@@ -312,7 +318,8 @@ def read_meaning_back(word_id, done=WAITING):
     word, family = word_and_family(word_id)
     try:
         spend()
-        native = word["meaning_native"] or ai.read_back(word["meaning"], family)
+        said = " ".join(c["native"] for c in her_answer(word))
+        native = word["meaning_native"] or ai.read_back(word["meaning"], family, said)
         with db() as con:
             con.execute("UPDATE words SET meaning_native=? WHERE id=?", (native, word_id))
         add_prompt(family, "meaning", word["meaning"], native=native, about=word_id, done=done)
@@ -333,13 +340,18 @@ def finish_word(word_id):
         print(f"Could not finish word {word_id}: {e!r}")
 
 
+def her_answer(word):
+    """The captions of the recording in which she explained the word."""
+    with db() as con:
+        story = con.execute("SELECT * FROM stories WHERE id=?", (word["answer_id"],)).fetchone()
+        return store.captions(con, story) if story else []
+
+
 def make_question(word, family):
     """A question for the grandchild to ask on the phone, drawn from what she said when she explained the word."""
     if not word["answer_id"]:
         return
-    with db() as con:
-        answer = con.execute("SELECT captions FROM stories WHERE id=?", (word["answer_id"],)).fetchone()
-    captions = json.loads(answer["captions"] or "[]")
+    captions = her_answer(word)
     try:
         asked = ai.question(word["word"], word["meaning"], captions) if captions else None
     except Exception as e:

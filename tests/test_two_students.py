@@ -232,6 +232,15 @@ def test_the_list_cannot_make_words_out_of_noise(nani):
     assert nani.word()["ai"]["tries"] == []
 
 
+def test_the_spelling_is_worked_out_before_the_meaning(nani):
+    asked = []
+    explain, back = nani.ai.explain, nani.ai.read_back
+    nani.ai.explain = lambda word, line, captions: asked.append(word) or explain(word, line, captions)
+    nani.ai.read_back = lambda meaning, family, said="": asked.append(said) or back(meaning, family)
+    nani.teach()
+    assert asked == ["రోలు", EXPLAINED]  # not రోజుల్లో, which is what Saaras wrote, and read back in her own words
+
+
 def test_what_it_was_taught_from_is_never_a_test(nani):
     word = nani.teach(meaning=False)
     nani.do(f"/words/{word['id']}/ask", word=word["word"])
