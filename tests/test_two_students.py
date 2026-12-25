@@ -316,6 +316,17 @@ def test_the_question_for_the_phone_is_hers_or_a_plain_one(nani):
     assert nani.word()["asked_at"]
 
 
+def test_an_iphone_can_ask_for_part_of_a_clip(nani):
+    story = nani.tell(STORY)
+    url = f"{nani.kid}/stories/{story['id']}/clip?start=1&end=1.5"
+    whole = nani.client.get(url)
+    first = nani.client.get(url, headers={"Range": "bytes=0-1"})
+    rest = nani.client.get(url, headers={"Range": "bytes=2-"})
+    assert (whole.status_code, first.status_code, first.content) == (200, 206, whole.content[:2])
+    assert first.headers["content-range"] == f"bytes 0-1/{len(whole.content)}" and first.content + rest.content == whole.content
+    assert nani.client.get(url, headers={"Range": "bytes=9999999-"}).status_code == 200
+
+
 def test_a_question_is_answered_once(nani):
     word = nani.teach(meaning=False)
     nani.do(f"/words/{word['id']}/use")

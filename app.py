@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 import secrets
 import sqlite3
 import threading
@@ -10,7 +11,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -1051,14 +1052,20 @@ def play_guide(token: str, key: str):
 
 
 @app.get("/api/f/{token}/stories/{story_id}/clip")
-def clip(token: str, story_id: int, start: float, end: float):
-    """A moment of a recording, such as one word in her own voice."""
+def clip(token: str, story_id: int, start: float, end: float, wanted: str = Header("", alias="range")):
+    """A moment of a recording, such as one word in her own voice. iPhones play nothing unless they can ask for a part."""
     family = family_for(token)
     if not 0 <= start < end <= start + 30:
         raise HTTPException(400, "That is not a moment of this recording.")
     with db() as con:
         story = family_story(con, family, story_id)
-    return Response(cut(read_wav((AUDIO / story["audio"]).read_bytes()), start, end), media_type="audio/wav")
+    wav = cut(read_wav((AUDIO / story["audio"]).read_bytes()), start, end)
+    part = re.fullmatch(r"bytes=(\d+)-(\d*)", wanted)
+    if not part or int(part[1]) >= len(wav):
+        return Response(wav, media_type="audio/wav", headers={"Accept-Ranges": "bytes"})
+    first, last = int(part[1]), min(int(part[2] or len(wav)), len(wav) - 1)
+    return Response(wav[first:last + 1], 206, media_type="audio/wav",
+                    headers={"Accept-Ranges": "bytes", "Content-Range": f"bytes {first}-{last}/{len(wav)}"})
 
 
 @app.get("/api/f/{token}/audio/{kind}/{item_id}")
