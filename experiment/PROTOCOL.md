@@ -1,6 +1,6 @@
 # Does the AI learn Nani's words?
 
-Written on 2026-12-25, before any live recording was sent to Sarvam. The rules below do not change once results are seen. Any correction goes in the change log at the end, with its date and reason.
+Written on 2026-12-25, before any recording for this test was made. The rules below do not change once results are seen. Any correction goes in the change log at the end, with its date and reason.
 
 ## The question
 
@@ -105,7 +105,7 @@ So a true improvement can still fail this test, and three sentences for each wor
 |---|---|---|
 | Every mark is met | "Saaras heard N of M of Nani's taught words with her list, and K without it" | Nothing changes |
 | The list misses its marks, and Dictate gains 20 points with p < 0.05 and at most 1 false insertion | "Dictate now spells her words right" | Dictate corrects, and the raw transcript stays the record |
-| Neither | "The AI still can't hear these words. Her grandchild can." | The AI's side of the card shows the misses, and we publish the table |
+| Neither | "The list didn't pass. Saaras heard N of M taught words with it, and K without it" | The AI's side of the card shows the misses, and we publish the table |
 
 ## Privacy
 
@@ -115,4 +115,5 @@ So a true improvement can still fail this test, and three sentences for each wor
 
 ## Change log
 
-None.
+- 2026-12-25, before the freeze: the first line used to say "before any live recording was sent to Sarvam". The app had already been tried with computer voices, so it now says exactly what is true.
+- 2026-12-25, before the freeze: when neither method works, we now give the counts. The old line, "The AI still can't hear these words", would be wrong if the list helped but wrote words that nobody said.

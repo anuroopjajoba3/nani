@@ -1,5 +1,6 @@
 import { startRecording } from "./recorder.js";
 import { aiState, didSheSayIt, grandchildState, stageText, wordCard } from "./card.js";
+import { evidence } from "./evidence.js";
 import { reportCard } from "./report.js";
 import { api, app, base, clip, clock, date, h, hush, icon, notice, post, postAudio, practiceBar, remove, side, sound, sure } from "./common.js";
 
@@ -38,7 +39,8 @@ async function setup() {
       h("h1", {}, "Every family speaks a language of its own."),
       h("p", { class: "motto" }, "One teacher. Two students."),
       h("p", {}, "Your grandmother says an old word in a story. She explains it in her own voice. Then you learn to say it, and the AI is told to listen for it."),
-      h("p", {}, "She only listens, talks and presses coloured buttons, in Telugu, Hindi, Tamil or Bengali.")),
+      h("p", {}, "She only listens, talks and presses coloured buttons, in Telugu, Hindi, Tamil or Bengali."),
+      h("p", {}, h("a", { href: "/test" }, "How we test whether the AI learns"))),
     h("section", { class: "letter" }, form))].filter(Boolean));
 }
 
@@ -502,7 +504,8 @@ async function grandchild() {
       h("p", {}, terms.length ? `With each new recording, the app sends ${terms.length === 1 ? "this spelling" : `these ${terms.length} spellings`} that ${elder} approved, so the AI knows what to listen for. The model itself is not trained or changed.`
         : "Nothing. No approved word needs a place on the list right now."),
       h("p", { lang: state.language, class: "terms" }, terms.join(", ")),
-      h("p", { class: "from" }, `Version ${state.list?.version} of the list, from ${date(state.list?.created ?? 0)}`));
+      h("p", { class: "from" }, `Version ${state.list?.version} of the list, from ${date(state.list?.created ?? 0)}`),
+      h("p", {}, h("a", { href: "/test" }, "How we test whether this helps")));
     listInfo.open = open;
   }
 
@@ -728,6 +731,6 @@ async function grandchild() {
   setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 4000);
 }
 
-const start = side === "n" ? elder : side === "c" ? call : side === "k" ? grandchild : setup;
+const start = { n: elder, c: call, k: grandchild, test: evidence }[side] ?? setup;
 start().catch((error) => app.replaceChildren(h("main", { class: "setup" },
   h("section", { class: "letter" }, h("h1", {}, error.message), h("button", { class: "primary", onclick: () => location.reload() }, "Try again")))));

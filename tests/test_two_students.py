@@ -327,6 +327,17 @@ def test_an_iphone_can_ask_for_part_of_a_clip(nani):
     assert nani.client.get(url, headers={"Range": "bytes=9999999-"}).status_code == 200
 
 
+def test_results_are_only_ever_what_the_scorer_saved(nani, monkeypatch, tmp_path):
+    monkeypatch.setattr(nani.app, "EXPERIMENT", tmp_path)
+    assert nani.client.get("/api/results").json() == {"frozen_at": None, "heldout": None, "api": None}
+    (tmp_path / "results").mkdir()
+    (tmp_path / "frozen.json").write_text('{"at": "2026-12-27T09:00:00+00:00", "words": "a fingerprint"}')
+    (tmp_path / "results" / "heldout.json").write_text('{"conclusion": "neither works"}')
+    assert nani.client.get("/api/results").json() == {
+        "frozen_at": "2026-12-27T09:00:00+00:00", "heldout": {"conclusion": "neither works"}, "api": None}
+    assert nani.client.get("/test").headers["content-type"].startswith("text/html")
+
+
 def test_a_question_is_answered_once(nani):
     word = nani.teach(meaning=False)
     nani.do(f"/words/{word['id']}/use")

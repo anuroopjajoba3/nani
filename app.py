@@ -33,6 +33,7 @@ if isinstance(ai, Practice):
     DATA /= "practice"  # sample captions must never end up in a real family's archive
 AUDIO = DATA / "audio"
 AUDIO.mkdir(parents=True, exist_ok=True)
+EXPERIMENT = ROOT / "experiment"
 MAX_UPLOAD = 7 * 1024 * 1024  # 3 minutes of 16 kHz mono is under 6 MB
 MAX_TRY = 15  # seconds, for one word
 INDIA = timezone(timedelta(hours=5, minutes=30))
@@ -460,6 +461,7 @@ def process(story_id):
 @app.get("/k/{token}")
 @app.get("/n/{token}")
 @app.get("/c/{token}")
+@app.get("/test")
 def page(token: str = ""):
     return FileResponse(ROOT / "static" / "index.html", headers={"Cache-Control": "no-cache"})
 
@@ -473,6 +475,16 @@ app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 def config():
     return {"practice": isinstance(ai, Practice),
             "languages": [{"code": c, "name": v["name"], "own_name": v["own_name"]} for c, v in LANGUAGES.items()]}
+
+
+@app.get("/api/results")
+def results():
+    """The held-out test exactly as experiment/score.py saved it: counts only, and null until it has really been run."""
+    def saved(name):
+        path = EXPERIMENT / name
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+    return {"frozen_at": (saved("frozen.json") or {}).get("at"), "heldout": saved("results/heldout.json"),
+            "api": saved("results/capabilities.json")}
 
 
 class NewFamily(BaseModel):
