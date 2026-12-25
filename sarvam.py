@@ -33,13 +33,14 @@ MESSAGES = {
 
 
 def load_env():
-    """Read .env beside the app, or one folder up. Real environment variables win."""
+    """Read .env beside the app, or one folder up. Real environment variables win, and a blank line hides nothing."""
     for path in (ROOT / ".env", ROOT.parent / ".env"):
         if path.exists():
             for line in path.read_text().splitlines():
                 name, sep, value = line.strip().partition("=")
-                if sep and not name.startswith("#"):
-                    os.environ.setdefault(name.strip(), value.strip().strip("'\""))
+                value = value.strip().strip("'\"")
+                if value and not name.startswith("#"):
+                    os.environ.setdefault(name.strip(), value)
 
 
 class SarvamError(Exception):

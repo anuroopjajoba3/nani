@@ -1,10 +1,12 @@
 """The chat model may suggest, but nothing it makes up can reach the family. Uses canned answers, never Sarvam."""
+import os
 import sys
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
+import sarvam  # noqa: E402
 from sarvam import Sarvam, SarvamError  # noqa: E402
 
 FAMILY = {"language": "te-IN", "voice": "Male", "elder_gender": "Female", "elder_name": "Nani"}
@@ -43,3 +45,18 @@ def test_the_meaning_is_read_back_in_her_script_or_translated_plainly():
     def broken(*a):
         raise SarvamError("busy", 429)
     assert answering(broken).read_back("A stone for pounding", FAMILY) == "సాదా అనువాదం"
+
+
+def test_a_blank_setting_does_not_hide_the_one_a_folder_up(monkeypatch, tmp_path):
+    here = tmp_path / "nani"
+    here.mkdir()
+    (here / ".env").write_text("# a comment\nNANI_TEST_KEY=\nNANI_TEST_LIMIT='7'\n")
+    (tmp_path / ".env").write_text("NANI_TEST_KEY=from-above\nNANI_TEST_LIMIT=9\n")
+    monkeypatch.setattr(sarvam, "ROOT", here)
+    for name in ("NANI_TEST_KEY", "NANI_TEST_LIMIT"):
+        monkeypatch.delenv(name, raising=False)
+    try:
+        sarvam.load_env()
+        assert (os.environ["NANI_TEST_KEY"], os.environ["NANI_TEST_LIMIT"]) == ("from-above", "7")
+    finally:
+        os.environ.pop("NANI_TEST_KEY", None), os.environ.pop("NANI_TEST_LIMIT", None)
