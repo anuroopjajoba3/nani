@@ -247,6 +247,19 @@ def test_the_length_of_a_voice_note_is_read_from_the_file():
         run.seconds_of(b"something else")
 
 
+def test_an_unfinished_pilot_gives_no_verdict(lab):
+    files = lab("pilot", words=20, each=1, without=0, speakers=("e1",))
+    decide = lambda: score.pilot(run.Test("pilot"))["decision"]
+    assert decide().startswith("not finished")  # it used to say "too easy" before anything was sent
+    ai = FakeSarvam(files, with_list)
+    ai.broken = {"3.wav", "7.wav"}
+    run.main(["pilot", "--go"], ai=ai)
+    assert decide().startswith("not finished")
+    ai.broken = {"3.wav"}
+    run.main(["pilot", "--go"], ai=ai)
+    assert decide() == "go on"  # one in twenty may be missing, as in the held-out test
+
+
 def test_a_voice_memo_converted_on_a_mac_can_be_used(lab):
     """afconvert writes this newer kind of header for an iPhone's recording. It stopped the first walk through the pilot."""
     sound = audio.write_wav(speech(2))

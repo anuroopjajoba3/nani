@@ -178,7 +178,8 @@ def pilot(test):
     missed = [i for i, r in enumerate(rows["standard"]) if r["said"] and not r["heard"]]
     won = {arm: sum(rows[arm][i]["heard"] for i in missed) for arm in ("native", "roman")}
     script = "roman" if won["roman"] > won["native"] else "native"
-    decision = ("too easy: choose harder words and run a new pilot" if len(missed) < 6
+    decision = ("not finished: some recordings have no answer yet, so run the pilot again with --go" if lost > 0.05 * len(test.sentences)
+                else "too easy: choose harder words and run a new pilot" if len(missed) < 6
                 else "go on" if won[script] >= 3 else "stop")
     return {"missed_without_a_list": len(missed), "recovered": won, "script": script, "decision": decision,
             "arms": {arm: describe(r) for arm, r in rows.items()}, "sentences": len(rows["standard"]), "left_out": lost}
