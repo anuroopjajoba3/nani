@@ -24,7 +24,8 @@ ANSWERS = {  # what the chat model says, by the name of the form it has to fill 
 
 @pytest.fixture
 def sarvam(monkeypatch, tmp_path):
-    """A pretend Sarvam that hears రోడ్డులో for రోట్లో unless the word is on the list. Returns everything it was sent."""
+    """A pretend Sarvam that hears రోడ్డులో for రోట్లో unless the word is on the list. With the list, it hears రోలులో for
+    రోడ్డులో too, as the real one did. Returns everything it was sent."""
     said, asked = {}, []
     monkeypatch.setenv("NANI_DATA", str(tmp_path))
     monkeypatch.setenv("SARVAM_API_KEY", KEY)
@@ -60,7 +61,7 @@ def sarvam(monkeypatch, tmp_path):
         if len(terms) > 50 or any(len(t) > 64 for t in terms) or fields["mode"] == "translate" and "timestamp_granularity" in fields:
             return error(400, "not allowed")
         text = said.get(audio.read_wav(wav).tobytes(), "")
-        text = text if "రోట్లో" in terms else text.replace("రోట్లో", "రోడ్డులో")
+        text = text.replace("రోడ్డులో", "రోలులో") if "రోట్లో" in terms else text.replace("రోట్లో", "రోడ్డులో")
         return httpx.Response(200, json={"request_id": "r", "transcript": text, "words": [
             {"text": w, "start": i / 3, "end": (i + 1) / 3} for i, w in enumerate(text.split())]})
 
@@ -79,10 +80,13 @@ def test_every_stage_runs_and_the_key_is_never_written_down(sarvam, monkeypatch,
     found = {(c["stage"], c["question"]): c["answer"] for c in saved["checks"]}
     assert found["speech", "How many of the listed words are written right without the list?"] == "23 of 24"
     assert found["speech", "How many of the listed words are written right with the list?"] == "24 of 24"
-    assert found["speech", "How many listed words are written though nobody said them, with the list?"] == "0"
+    assert found["speech", "How many listed words are written though nobody said them, with the list?"] == "1"
     assert found["limits", "What happens with 51 words?"] == "Refused, 400: not allowed"
     assert found["limits", "What happens with a wrong key?"].startswith("Refused, 403")
-    assert found["app", "Approved"] == "రోలు (rolu)" and found["app", "After Anu listens and says it's there"] == "taught"
+    assert found["words", "Is the meaning in English, from what she said?"] == "12 of 12"
+    assert found["app", "Approved"] == "రోలు (rolu)" and found["app", "Read to her: spelling"] == "రోలు"
+    assert found["app", "Did the AI write her word there, though she didn't say it?"] == "Yes"
+    assert found["app", "After Anu listens and says it isn't there"] == probe.CASES["te-IN"]["none of them"]
     assert saved["voice"] == "computer voices" and 0 < saved["most_with_gst"] < probe.BUDGET
     written = [p for p in tmp_path.rglob("*") if p.is_file()]
     assert len(written) > 20 and not any(KEY.encode() in p.read_bytes() for p in written) and KEY not in capsys.readouterr().out
@@ -102,6 +106,36 @@ def test_the_meter_stops_before_the_limit_and_remembers_earlier_runs(tmp_path):
     with pytest.raises(meter.OverLimit):
         meter.metered(KEY, again).listen(wav, "te-IN")
     assert len(sent) == 2 and KEY not in path.read_text(encoding="utf-8") and path.stat().st_mode & 0o077 == 0
+
+
+def test_an_answer_can_be_used_again_but_only_for_the_same_request(tmp_path, monkeypatch):
+    monkeypatch.setattr(meter.time, "sleep", lambda s: None)
+    sent = []
+
+    def reply(request):
+        sent.append(request.url.path)
+        if request.url.path == "/text-to-speech":
+            return httpx.Response(200, json={"audios": [base64.b64encode(audio.tone(1)).decode()]})
+        return httpx.Response(200, json={"request_id": "r", "transcript": f"మాట {len(sent)}", "words": []})
+
+    counter = meter.Meter(tmp_path / "calls.jsonl", 5, httpx.MockTransport(reply))
+    ai, wav = meter.metered(KEY, counter), audio.write_wav(audio.array.array("h", [0] * 16000))
+    assert ai.listen(wav, "te-IN") == "మాట 1" and ai.listen(wav, "te-IN") == "మాట 2"  # asked again unless told otherwise
+    counter.reuse, before = True, counter.spent
+    assert ai.listen(wav, "te-IN") == "మాట 1" and counter.spent == before and counter.reused == 1
+    assert ai.listen(wav, "hi-IN") == "మాట 3" and ai.listen(wav, "te-IN", terms=["రోలు"]) == "మాట 4"
+    longer = wav + b"\0\0"  # another file, but the same sound
+    counter.same_sound[run.sha(longer)] = run.sha(wav)
+    assert ai.listen(longer, "te-IN") == "మాట 1"
+    ai.speak("రోలు", "te-IN", "Female"), ai.speak("రోలు", "te-IN", "Female")
+    assert sent[-2:] == ["/text-to-speech"] * 2  # speech is not kept, so it cannot be used again
+
+
+def test_a_listed_word_with_another_ending_counts_as_inserted():
+    listed = probe.CASES["te-IN"]["list"]
+    assert probe.grade("మా మామయ్య రోడ్డులో", "మా మామయ్య రోలులో", listed)["inserted"] == ["రోలు"]
+    assert probe.grade("మా అమ్మ రోట్లో నూరేది", "మా అమ్మ రోలులో నూరేది", listed)["inserted"] == []  # the right word, wrongly ended
+    assert probe.rivals("মা উরি বাবা বলে", "মা টুংরিবাবা বলে", ["টুংরিবাবা"]) == ["উরি বাবা"]
 
 
 def test_requests_that_are_repeated_or_refused_count_towards_the_limit(tmp_path, monkeypatch):

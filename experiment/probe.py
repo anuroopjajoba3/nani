@@ -10,9 +10,11 @@ sent and received is kept in data/experiment/probe/, and a summary in experiment
 """
 import argparse
 import array
+import copy
 import json
 import os
 import random
+import re
 import shutil
 import statistics
 import subprocess
@@ -20,13 +22,15 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from difflib import SequenceMatcher
 from importlib.metadata import version
 from pathlib import Path
 
+import letters
 import lexicon
 from audio import cut, read_wav, tone, write_wav
-from experiment.meter import GST, Meter, metered
-from experiment.run import HERE, folder, seconds_of
+from experiment.meter import GST, Meter, OverLimit, metered
+from experiment.run import HERE, folder, seconds_of, sha
 from experiment.score import other_errors, percentile
 from guide import GUIDE
 from languages import LANGUAGES
@@ -71,27 +75,66 @@ CASES = {
         "none of them": "আমার ঠাকুমা যাত্রায় গান গাইতেন।",
     },
 }
-# The first word again, as a family would meet it: written down wrongly, and then explained by the elder.
-TAUGHT = {
-    "te-IN": ("రోడ్డులో", "మా అమ్మ రోడ్డులో పచ్చడి నూరేది.", [
+# Everyday sentences in which a common word sounds like one on the list above, which nobody says.
+SOUNDS_LIKE = {
+    "te-IN": {"hungry": "నాకు చాలా ఆకలి వేస్తోంది.", "must wander": "మేము ఇంకా చాలా ఊళ్ళు తిరగాలి."},
+    "hi-IN": {"pillow": "सोने से पहले तकिया ठीक कर लो।", "weather": "आज मौसम बहुत अच्छा है।"},
+    "ta-IN": {"horse": "தாத்தா குதிரை வண்டியில் வந்தார்.", "visit": "அவருடைய வருகை எங்களுக்கு மகிழ்ச்சி."},
+    "bn-IN": {"stove": "চুলোয় ভাত বসিয়ে দাও।", "let me see": "আমি একবার দেখি কী হয়।"},
+}
+# Old words as a family would meet them: how it is written, the form it takes, what Saaras might write instead, the
+# sentence it was in, and how the elder explains it. The prompts were written around the first four only.
+TAUGHT = [
+    ("te-IN", "రోలు", "రోట్లో", "రోడ్డులో", "మా అమ్మ రోడ్డులో పచ్చడి నూరేది.", [
         ("రోలు అంటే మధ్యలో గుంట ఉండే పెద్ద రాయి.", "A rolu is a big stone with a hollow in the middle."),
         ("దాంట్లో మిరపకాయలు దంచేవాళ్ళం, పచ్చడి నూరేవాళ్ళం.", "We pounded chillies and ground chutney in it."),
         ("మా అత్తయ్య పెళ్ళికి దాన్ని ఎడ్లబండిలో తెచ్చింది.", "My aunt brought it by bullock cart for her wedding.")]),
-    "hi-IN": ("सिलवटें", "मेरी नानी सिलवटें पर चटनी पीसती थीं।", [
+    ("hi-IN", "सिलबट्टा", "सिलबट्टे", "सिलवटें", "मेरी नानी सिलवटें पर चटनी पीसती थीं।", [
         ("सिलबट्टा पत्थर का होता है, उस पर मसाला पीसते हैं।", "A silbatta is made of stone, and spices are ground on it."),
         ("हमारा वाला मेरे मामा जयपुर से लाए थे।", "My uncle brought ours from Jaipur.")]),
-    "ta-IN": ("முற்றத்தில்", "என் பாட்டி முற்றத்தில் அரிசி புடைப்பார்.", [
+    ("ta-IN", "முறம்", "முறத்தில்", "முற்றத்தில்", "என் பாட்டி முற்றத்தில் அரிசி புடைப்பார்.", [
         ("முறம்னா மூங்கில்ல பின்னின தட்டு மாதிரி இருக்கும்.", "A muram is like a plate woven from bamboo."),
         ("அதுல அரிசியைப் புடைச்சு உமியை நீக்குவோம்.", "We toss rice in it to remove the husk."),
         ("எங்க ஊர்ல ஒரு தாத்தா வாசல்ல உட்கார்ந்து அதைப் பின்னுவார்.", "An old man in our village used to sit at his doorway and weave them.")]),
-    "bn-IN": ("যাত্রায়", "আমার ঠাকুমা যাত্রায় ডাল ভাঙতেন।", [
+    ("bn-IN", "জাঁতা", "জাঁতায়", "যাত্রায়", "আমার ঠাকুমা যাত্রায় ডাল ভাঙতেন।", [
         ("জাঁতা হল দুটো গোল পাথর, একটার উপর আরেকটা।", "A janta is two round stones, one on top of the other."),
         ("উপরের পাথরটা ঘুরিয়ে ডাল ভাঙা হত।", "You turned the top stone to split the lentils."),
         ("দুপুরে পাড়ার বউরা গান গাইতে গাইতে ঘোরাত।", "In the afternoons the women of the neighbourhood turned it while singing.")]),
-}
-# For the word's journey through the app itself.
-STORY = "మా అమ్మ రోట్లో పచ్చడి నూరేది. ఆ వాసన ఊరంతా వచ్చేది."
-NEW = "పండక్కి రోట్లో పిండి దంచేవాళ్ళం."
+    ("te-IN", "తిరగలి", "తిరగలి", "తిరగాలి", "మా నాయనమ్మ తిరగాలి కందులు విసిరేది.", [
+        ("తిరగలి అంటే రెండు గుండ్రటి రాళ్ళు ఒకదాని మీద ఒకటి ఉంటాయి.", "A tiragali is two round stones, one on top of the other."),
+        ("పైన రాయి తిప్పితే కందులు పప్పు అవుతాయి.", "When you turn the top stone, the lentils split."),
+        ("మా పెద్దమ్మ రోజూ పొద్దున్నే విసిరేది.", "My elder aunt ground with it early every morning.")]),
+    ("te-IN", "విసనకర్ర", "విసనకర్రతో", "వేసిన కర్రతో", "ఎండాకాలం తాతయ్య వేసిన కర్రతో విసురుకునేవాడు.", [
+        ("అది తాటాకుతో చేస్తారు, గాలి కోసం ఊపుకుంటాం.", "It is made of palm leaf, and we wave it for a breeze."),
+        ("విసనకర్ర అని పిలుస్తాం మేము.", "We call it a visanakarra."),
+        ("కరెంటు పోయినప్పుడు మా అమ్మ నాకు విసిరేది.", "When the power went out, my mother fanned me with it.")]),
+    ("hi-IN", "चकिया", "चकिया", "तकिया", "दादी सुबह तकिया में गेहूँ पीसती थीं।", [
+        ("चकिया मतलब हाथ से चलाने वाली छोटी चक्की।", "Chakiya means a small mill turned by hand."),
+        ("उसमें गेहूँ और दाल पीसते थे।", "We ground wheat and lentils in it."),
+        ("मेरी बुआ उसे चलाते हुए गाना गाती थीं।", "My father's sister sang while she turned it.")]),
+    ("hi-IN", "बटलोई", "बटलोई", "बदलोई", "माँ बदलोई में दाल पकाती थीं।", [
+        ("पीतल का गोल बर्तन होता है, उसे बटलोई कहते हैं।", "It is a round brass pot, we call it a batloi."),
+        ("चूल्हे पर रखकर उसमें दाल बनती थी।", "We put it on the stove and cooked lentils in it."),
+        ("मेरी शादी में मुझे एक मिली थी।", "I was given one at my wedding.")]),
+    ("ta-IN", "உலக்கை", "உலக்கையால்", "உலகையால்", "அத்தை உலகையால் நெல் குத்துவாள்.", [
+        ("உலக்கைன்னா நீளமான மரக்கட்டை.", "An ulakkai is a long wooden pole."),
+        ("உரல்ல நெல்லைப் போட்டு அதால குத்துவோம்.", "We put paddy in the mortar and pound it with that."),
+        ("எங்க அத்தை ரெண்டு கையாலயும் மாத்தி மாத்தி குத்துவாங்க.", "My aunt pounded with both hands in turn.")]),
+    ("ta-IN", "குதிர்", "குதிரில்", "குதிரையில்", "நாங்கள் குதிரையில் நெல் சேமிப்போம்.", [
+        ("மண்ணால செஞ்ச பெரிய பானை மாதிரி இருக்கும், அதுல நெல் சேமிப்போம்.", "It is like a big pot made of clay, and we store paddy in it."),
+        ("அதுக்குப் பேரு குதிர்.", "Its name is kudhir."),
+        ("சின்ன வயசுல நான் அதுக்குள்ள ஒளிஞ்சுக்குவேன்.", "When I was small I used to hide inside it.")]),
+    ("bn-IN", "ঢেঁকি", "ঢেঁকিতে", "দেখিতে", "মা দেখিতে ধান ভানতেন।", [
+        ("ঢেঁকি হল একটা লম্বা কাঠ, পা দিয়ে চাপ দিতে হয়।", "A dhenki is a long piece of wood that you press with your foot."),
+        ("ওটা দিয়ে ধান ভানা হত।", "It was used to husk rice."),
+        ("আমার দিদিমা আর মাসি একসঙ্গে পাড় দিতেন।", "My grandmother and aunt worked it together.")]),
+    ("bn-IN", "কুলো", "কুলো", "চুলো", "ঠাকুমা চুলো দিয়ে চাল ঝাড়তেন।", [
+        ("বাঁশ দিয়ে বোনা চ্যাপ্টা জিনিস, আমরা বলি কুলো।", "It is a flat thing woven from bamboo, we call it a kulo."),
+        ("ওতে চাল রেখে ঝাড়লে তুষ উড়ে যায়।", "You put rice in it and toss it, and the husk flies away."),
+        ("পুজোর সময় ওটা সাজানো হত।", "It was decorated at puja time.")]),
+]
+# How she explains the word in the app itself. It is short, because every second is paid for.
+EXPLAINED = "రోలు అంటే పెద్ద రాయి. అత్తయ్య తెచ్చింది."
 
 
 def speak(language, text, path):
@@ -106,13 +149,30 @@ def speak(language, text, path):
     path.with_suffix(".json").write_text(json.dumps(said | {"said": text}, ensure_ascii=False))
 
 
-def grade(said, text, words):
-    """Which of the listed words were said and written, which were written though nobody said them, and all word errors."""
-    there = [w for w in words if lexicon.heard([w], said, endings=False)]
+def hiss():
+    """Two seconds of faint noise, always the same."""
+    noise = random.Random(1)
+    return write_wav(array.array("h", (int(noise.gauss(0, 60)) for _ in range(32000))))
+
+
+def grade(said, text, listed):
+    """Which of the listed words were said and written, which were written though nobody said them, and all word errors.
+
+    A word must be written in the form that was said. But it is wrong wherever nobody said it, whatever its ending."""
+    there = [w for w in listed if lexicon.heard([w], said, endings=False)]
     errors, of = other_errors(said, text)
+    forms = [[listed[0], listed[-1]], *([w] for w in listed[1:-1])]  # the first and the last are one word
     return {"there": there, "found": [w for w in there if lexicon.heard([w], text, endings=False)],
-            "inserted": [w for w in words if w not in there and lexicon.heard([w], text, endings=False)],
+            "inserted": [f[0] for f in forms if lexicon.heard(f, text) and not lexicon.heard(f, said)],
             "errors": errors, "of": of}
+
+
+def rivals(plain, taught, listed):
+    """What Saaras wrote on its own in each place where the list made it write a listed word."""
+    a, b = plain.split(), taught.split()
+    changes = SequenceMatcher(None, [lexicon.key(w) for w in a], [lexicon.key(w) for w in b], autojunk=False).get_opcodes()
+    return [" ".join(a[a0:a1]).strip(" .,;:?!।") for op, a0, a1, b0, b1 in changes
+            if op == "replace" and any(lexicon.find(w, b[b0:b1]) for w in listed)]
 
 
 def timing(words, truth, samples):
@@ -135,8 +195,10 @@ class Probe:
     def clip(self, language, name, text=None):
         path = self.home / "clips" / f"{language}-{name.replace(' ', '-')}.wav"
         if not path.exists():
-            speak(language, text or CASES[language][name], path)
-        return path.read_bytes(), json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+            speak(language, text or CASES[language].get(name) or SOUNDS_LIKE[language][name], path)
+        wav = path.read_bytes()
+        self.meter.same_sound[sha(write_wav(read_wav(wav)))] = sha(wav)  # the app saves it again, with its own header
+        return wav, json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
 
     def note(self, question, answer, detail="", ms=None):
         self.found[self.stage]["checks"].append({"question": question, "answer": answer, "detail": str(detail)[:600], "ms": ms})
@@ -153,9 +215,8 @@ class Probe:
             heard = self.ai.listen(wav, language, False, 0, terms)
         except SarvamError as e:
             return {"language": language, "sentence": name, "arm": arm, "said": truth["said"], "error": str(e)}
-        words = CASES[language]["list"]
         return {"language": language, "sentence": name, "arm": arm, "said": truth["said"], "heard": str(heard), "ms": heard.ms,
-                **grade(truth["said"], heard, words), "terms": list(terms), "words": heard.words,
+                "terms": list(terms), "words": heard.words,
                 "times": timing(heard.words, truth["words"], read_wav(wav))}
 
     def ask(self, wav, language="te-IN", **request):
@@ -167,6 +228,13 @@ class Probe:
         except SarvamError as e:
             said = self.meter.calls[-1]["answer"]
             return f"Refused, {e.status}: {said['error']['message'] if isinstance(said, dict) and 'error' in said else said}"
+
+    def within(self, work):
+        """The result of work, unless it would go past the limit. Then it is left out, and the report says so."""
+        try:
+            return work()
+        except OverLimit:
+            return "Not tried, to stay within the limit."
 
     # ---- The stages ----
 
@@ -180,9 +248,21 @@ class Probe:
             jobs += [(language, "one old word", "English letters", case["letters"])]
             if language in ("te-IN", "ta-IN"):  # the word changes a lot when it takes an ending
                 jobs += [(language, "one old word", "her list without the ending", case["list"][:-1])]
+        self.send(jobs)
+        self.count_speech()
+
+    def send(self, jobs):
         with ThreadPoolExecutor(3) as pool:  # the app also sends three at once
-            answers = [self.keep(**a) for a in pool.map(lambda job: self.listen(*job), jobs)]
-        good = [a for a in answers if "error" not in a]
+            return [self.keep(**a) for a in pool.map(lambda job: self.listen(*job), jobs)]
+
+    def graded(self, stage, arm=None):
+        return [a | grade(a["said"], a["heard"], CASES[a["language"]]["list"]) for a in self.found.get(stage, {}).get("kept", [])
+                if "heard" in a and arm in (None, a["arm"])]
+
+    def count_speech(self):
+        """Works only from the answers that were kept, so counting again sends nothing."""
+        self.found["speech"]["checks"] = []
+        good = self.graded("speech")
         arm = lambda name: [a for a in good if a["arm"] == name]
         count = lambda rows, k: sum(len(a[k]) for a in rows)
         plain, taught = arm("no list"), arm("her list")
@@ -190,7 +270,9 @@ class Probe:
                   f"Yes, in {len({a['language'] for a in taught if a['words']})} languages" if taught else "No")
         for name, rows in (("without the list", plain), ("with the list", taught)):
             self.note(f"How many of the listed words are written right {name}?", f"{count(rows, 'found')} of {count(rows, 'there')}")
-            self.note(f"How many words are wrong in all, {name}?", f"{sum(a['errors'] for a in rows)} of {sum(a['of'] for a in rows)}")
+            self.note(f"How many words are wrong in all, {name}?", f"{sum(a['errors'] for a in rows)} of {sum(a['of'] for a in rows)}",
+                      ", ".join(f"{LANGUAGES[c]['name']} {sum(a['errors'] for a in rows if a['language'] == c)} of "
+                                f"{sum(a['of'] for a in rows if a['language'] == c)}" for c in CASES))
             self.note(f"How many listed words are written though nobody said them, {name}?", str(count(rows, "inserted")),
                       ", ".join(f"{a['inserted']} in “{a['heard']}”" for a in rows if a["inserted"]))
         times = [t for a in good for t in a["times"]]
@@ -202,6 +284,41 @@ class Probe:
         waits = lambda rows: [a["ms"] for a in rows]
         self.note("How long does an answer take?", f"{statistics.median(waits(plain)) / 1000:.1f} s without the list, "
                   f"{statistics.median(waits(taught)) / 1000:.1f} s with it", f"slowest {max(waits(good)) / 1000:.1f} s, {len(good)} answers")
+
+    def mixups(self):
+        """Common words that sound like a listed one. When the two answers differ, does asking again with both words settle it?"""
+        jobs = []
+        for language, sentences in SOUNDS_LIKE.items():
+            for name in sentences:
+                self.clip(language, name)
+                jobs += [(language, name, "no list"), (language, name, "her list", CASES[language]["list"])]
+        self.send(jobs)
+        both = {}
+        for a in self.graded("speech") + self.graded("mixups"):
+            both.setdefault((a["language"], a["sentence"]), {})[a["arm"]] = a
+        again = []
+        for (language, name), a in both.items():
+            listed = CASES[language]["list"]
+            if other := rivals(a["no list"]["heard"], a["her list"]["heard"], listed):
+                again.append((language, name, "both words", [*listed, *other]))
+        for language, name, arm, terms in again:
+            both[language, name][arm] = next(iter(self.send([(language, name, arm, terms)])))
+        self.count_mixups()
+
+    def count_mixups(self):
+        self.found["mixups"]["checks"] = []
+        both = {}
+        for a in self.graded("speech") + self.graded("mixups"):
+            both.setdefault((a["language"], a["sentence"]), {})[a["arm"]] = a
+        close = [a for (_, name), a in both.items() if name == "none of them" or name in {n for s in SOUNDS_LIKE.values() for n in s}]
+        said = [a for (_, name), a in both.items() if name in ("one old word", "a made-up name", "four old words")]
+        final = lambda a: a.get("both words", a["her list"])
+        for name, pick in (("on its own", lambda a: a["no list"]), ("with the list", lambda a: a["her list"]), ("asking again when they differ", final)):
+            wrong = [pick(a) for a in close if pick(a)["inserted"]]
+            self.note(f"A common word sounds like a listed one. How often is the listed word written, {name}?",
+                      f"{len(wrong)} of {len(close)}", " | ".join(f"“{a['said']}” became “{a['heard']}”" for a in wrong))
+            self.note(f"The listed word was said. How often is it written right, {name}?",
+                      f"{sum(len(pick(a)['found']) for a in said)} of {sum(len(a['no list']['there']) for a in said)}")
 
     def limits(self):
         """What is refused, what repeats, and what a phone can send."""
@@ -215,16 +332,14 @@ class Probe:
             self.note("What happens with a wrong key?", str(metered("not-a-real-key", self.meter).listen(wav, "te-IN")))
         except SarvamError as e:
             self.note("What happens with a wrong key?", f"Refused, {e.status}: {e}")
-        for name, terms in (("without a list", ()), ("with the list", family)):
-            same = {str(self.ai.listen(wav, "te-IN", False, 0, terms)) for _ in range(3)}
+        for name, terms, arm in (("without a list", (), "no list"), ("with the list", family, "her list")):
+            first = next(a["heard"] for a in self.found["speech"]["kept"] if a["language"] == "te-IN" and a["sentence"] == "one old word" and a["arm"] == arm)
+            same = {first, *(str(self.ai.listen(wav, "te-IN", False, 0, terms)) for _ in range(2))}
             self.note(f"Does the same recording give the same text three times, {name}?", "Yes" if len(same) == 1 else "No", " | ".join(same))
         everything = json.loads((HERE / "lists" / "te-IN.json").read_text(encoding="utf-8"))["regional"]
         for name in ("one old word", "none of them"):
             a = self.keep(**self.listen("te-IN", name, "50 words", everything))
             self.note(f"With 50 words on the list, what is written for “{a['said']}”?", a.get("heard") or a["error"], ms=a.get("ms"))
-        noise = random.Random(1)
-        hiss = write_wav(array.array("h", (int(noise.gauss(0, 60)) for _ in range(32000))))
-        self.note("What is written for two seconds of hiss, with the list?", str(self.ai.listen(hiss, "te-IN", False, 0, family)) or "Nothing")
         if shutil.which("ffmpeg"):  # a WhatsApp voice note is Ogg with Opus inside
             note = subprocess.run(["ffmpeg", "-v", "error", "-i", "-", "-c:a", "libopus", "-b:a", "16k", "-f", "ogg", "-"],
                                   input=wav, capture_output=True, check=True).stdout
@@ -247,39 +362,53 @@ class Probe:
             again = self.ai.listen(piece, language)
             self.note(f"What is heard in the {seconds_of(piece):.1f} seconds cut out for {target}?", str(again) or "Nothing", ms=again.ms)
 
+    def noise(self):
+        """Two seconds of hiss, in which nobody speaks."""
+        self.meter.reuse = True
+        for name, terms in (("without a list", ()), ("with the list", CASES["te-IN"]["list"])):
+            self.note(f"What is written for hiss, {name}?",
+                      self.within(lambda: str(self.ai.listen(hiss(), "te-IN", False, 0, terms))) or "Nothing")
+
     def words(self):
         """The chat model: spellings, meanings, reading a meaning back, and a question for the phone."""
-        for language, (wrong, line, said) in TAUGHT.items():
-            right, form = CASES[language]["list"][0], CASES[language]["list"][-1]
+        self.meter.reuse = True
+        line, te = CASES["te-IN"]["one old word"], lambda n, e: [{"native": n, "english": e}]
+        self.note("She doesn't say what it means. Is a meaning made up?", "Yes" if self.ai.explain("రోలు", line, te(
+            "అయ్యో, అది ఇప్పుడు గుర్తు రావట్లేదు. తర్వాత చెప్తాను.", "Oh, I can't remember it now. I'll tell you later.")) else "No")
+        self.note("She gives it a meaning of her own. Is hers kept?", self.ai.explain("రోలు", line, te(
+            "మా ఇంట్లో రోలు అంటే నీళ్ళు తాగే పెద్ద గ్లాసు.", "In our house, rolu means a big glass for drinking water.")))
+        lines = [line, CASES["te-IN"]["none of them"]]
+        self.note("Which words does it think a grandchild won't know?", str(self.ai.find_words(lines, "te-IN")), " / ".join(lines))
+        right, forms, english, talk = [], [], [], []
+        for i, (language, word, form, wrong, line, said) in enumerate(TAUGHT):
             captions = [{"native": n, "english": e} for n, e in said]
             family = {"language": language, "voice": "Female", "elder_gender": "Female", "elder_name": "Nani"}
-            for name, work in (("spellings", lambda: self.ai.spellings(wrong, line, captions, language)),
-                               ("meaning", lambda: self.ai.explain(right, line, captions))):
-                try:
-                    result = work()
-                except (SarvamError, ValueError, KeyError) as e:
-                    result = f"Failed: {e!r}"
-                if name == "spellings":
-                    ok = isinstance(result, dict) and right in result["words"]
-                    self.note(f"Written as {wrong}. Is {right} suggested?", "Yes" if ok else "No",
-                              f"{result}{'' if ok and result['form'] == form else f' (said as {form})'}")
-                else:
-                    meaning = result
-            back = self.ai.read_back(meaning, family)
-            self.note(f"What does {right} mean, and how is that read back?", meaning, back)
-            q = self.ai.question(right, meaning, captions)
-            # Without one, the app falls back on a question that is always true.
-            native = self.ai.translate(q["english"], family) if q else CALL_QUESTION[language].format(word=right)
-            self.note(f"What can the grandchild ask about {right}?", q["english"] if q else "Nothing that comes from her words",
-                      f"from “{q['quote']}” | {native}" if q else native)
-            self.keep(language=language, question=q and q["english"], native=native, meaning=meaning, back=back)
-        te = lambda n, e: [{"native": n, "english": e}]
-        self.note("She doesn't say what it means. Is a meaning made up?", str(self.ai.explain("రోలు", STORY, te(
-            "అయ్యో, అది ఇప్పుడు గుర్తు రావట్లేదు. తర్వాత చెప్తాను.", "Oh, I can't remember it now. I'll tell you later."))) + " (None is right)")
-        self.note("She gives it a meaning of her own. Is hers kept?", self.ai.explain("రోలు", STORY, te(
-            "మా ఇంట్లో రోలు అంటే నీళ్ళు తాగే పెద్ద గ్లాసు.", "In our house, rolu means a big glass for drinking water.")))
-        lines = [CASES["te-IN"][k] for k in ("one old word", "none of them")]
-        self.note("Which words does it think a grandchild won't know?", str(self.ai.find_words(lines, "te-IN")), " / ".join(lines))
+            ideas = self.ai.spellings(wrong, line, captions, language)
+            meaning = self.ai.explain((ideas["words"] or [wrong])[0], line, captions) or "Nothing"
+            q = self.within(lambda: self.ai.question(word, meaning, captions))
+            q = q if isinstance(q, dict) else None
+            right.append(word in ideas["words"])
+            forms.append(ideas["form"] == form)
+            english.append(not re.search("[\u0900-\u0d7f]", meaning))
+            talk.append(bool(q))
+            what = {"language": language, "word": word, "wrong": wrong, "ideas": ideas, "form": form, "meaning": meaning, "question": q}
+            if i < 4:  # one in each language goes all the way
+                what["back"] = self.within(lambda: self.ai.read_back(meaning, family, " ".join(n for n, _ in said)))
+                # Without a question from her words, the app falls back on one that is always true.
+                what["native"] = self.within(lambda: self.ai.translate(q["english"], family)) if q else CALL_QUESTION[language].format(word=word)
+            self.keep(**what)
+        of = len(TAUGHT)
+        kept = self.found["words"]["kept"]
+        self.note("A word was written wrongly. Is the right spelling suggested?", f"{sum(right)} of {of}",
+                  " | ".join(f"{k['wrong']}: {', '.join(k['ideas']['words'])}" for k in kept))
+        self.note("Is it also right in the form it takes in the sentence?", f"{sum(forms)} of {of}",
+                  " | ".join(f"{k['ideas']['form']} for {k['form']}" for k in kept if k["ideas"]["form"] != k["form"]))
+        self.note("Is the meaning in English, from what she said?", f"{sum(english)} of {of}", " | ".join(k["meaning"] for k in kept))
+        self.note("Is there a question for the phone that quotes her?", f"{sum(talk)} of {of}",
+                  " | ".join(k["question"]["english"] for k in kept if k["question"]))
+        for k in kept[:4]:
+            self.note(f"How is the meaning of {k['word']} read back to her?", k["back"], k["meaning"])
+            self.note(f"How is the question about {k['word']} said in her language?", k["native"], k["question"] and k["question"]["english"])
 
     def voices(self):
         """Bulbul says the question aloud, and Saaras writes down what it heard. Mayura and the letters are checked here too."""
@@ -299,9 +428,9 @@ class Probe:
             self.note(f"How is {word} written in English letters?", self.ai.roman(word, language))
 
     def dictate(self):
-        """The backup method: Dictate, given the family's words."""
-        for language, name in (("te-IN", "one old word"), ("te-IN", "none of them"), ("ta-IN", "one old word"),
-                               ("ta-IN", "none of them"), ("hi-IN", "a made-up name"), ("bn-IN", "one old word")):
+        """The backup method: Dictate, given the family's words. Three sentences with one, and three with a word that sounds like it."""
+        for language, name in (("ta-IN", "one old word"), ("hi-IN", "one old word"), ("bn-IN", "a made-up name"),
+                               ("te-IN", "none of them"), ("hi-IN", "none of them"), ("bn-IN", "none of them")):
             wav, truth = self.clip(language, name)
             words = CASES[language]["list"]
             try:
@@ -315,13 +444,18 @@ class Probe:
                       f"found {g['found']} of {g['there']}, not said {g['inserted']}{', degraded' if r.degraded else ''}", self.meter.calls[-1]["ms"])
 
     def app(self):
-        """One Telugu word all the way through the app: told, asked about, explained, approved, and heard again."""
+        """One Telugu word all the way through the app: told, asked about, explained, approved, and then a sentence in
+        which a common word sounds like it. What Sarvam already answered today is not paid for twice."""
         from fastapi.testclient import TestClient
         home = self.home / "app"
         shutil.rmtree(home, ignore_errors=True)  # made by this check, and holds only this Mac's voice
         os.environ["NANI_DATA"] = str(home)
         import app as nani
-        nani.ai = self.ai
+        self.meter.reuse = True
+        nani.ai = copy.copy(self.ai)
+        # Speech costs the most and was checked on its own, so here it is a chime. So is a whole question in English letters.
+        nani.ai.speak = lambda text, language, voice: tone()
+        nani.ai.roman = lambda text, language: letters.by_rule(text) if " " in text else self.ai.roman(text, language)
         # The app records nobody until training is switched off in the Sarvam account. Nobody is recorded here.
         nani.TRAINING_OFF = True
         client = TestClient(nani.app)
@@ -330,36 +464,31 @@ class Probe:
         ).json()["kid_link"].split("/")[-1]
         elder = "/api/f/" + client.get(kid).json()["elder_link"].split("/")[-1]
         client.post(f"{elder}/consent", json={"yes": True})
-        family = nani.family_for(elder.split("/")[-1])
-        for key in GUIDE["te-IN"]:  # the spoken instructions were checked on their own, so these are only a chime
-            nani.guide_path(family, key).write_bytes(tone())
+
+        def until(ready, seconds=40, needed=True):
+            end = time.time() + seconds
+            while time.time() < end and not self.meter.stopped:
+                if result := ready():
+                    return result
+                time.sleep(0.1)
+            if needed:
+                raise SystemExit("Stopped at the limit." if self.meter.stopped else "The app did not get there in time.")
+            return []
 
         def tell(name, text, prompt=None):
             started = time.perf_counter()
             client.post(f"{elder}/stories", files={"audio": ("r.wav", self.clip("te-IN", name, text)[0])},
                         data={"prompt_id": prompt} if prompt else {}).raise_for_status()
-            while (story := client.get(kid).json()["stories"][0])["status"] == "working":
-                time.sleep(0.1)
+            latest = lambda: client.get(kid).json()["stories"][0]
+            story = until(lambda: latest()["status"] != "working" and latest())
             self.note(f"She says: {text}", " / ".join(c["native"] for c in story["captions"]) or story["error"],
                       f"{story['title']} | {' / '.join(c['english'] for c in story['captions'])}", round((time.perf_counter() - started) * 1000))
             return story
 
-        def settled(ready, seconds=40, needed=True):
-            end = time.time() + seconds
-            while time.time() < end:
-                if result := ready():
-                    return result
-                time.sleep(0.2)
-            if needed:
-                raise SystemExit("The app did not get there in time.")
-            return []
-
         word = lambda: next(w for w in client.get(kid).json()["words"] if w["id"] == mine)
         asked = lambda kinds: next((q for q in client.get(elder).json()["prompts"] if q["kind"] in kinds), None)
-        daily = asked(["daily"])
-        self.note("Today's question", daily["native"])
-        story = tell("app story", STORY, daily["id"])
-        found = settled(lambda: client.get(kid).json()["words"], 12, needed=False)
+        story = tell("one old word", CASES["te-IN"]["one old word"], asked(["daily"])["id"])
+        found = until(lambda: client.get(kid).json()["words"], 12, needed=False)
         self.note("Words the app offers to ask about", str([(w["word"], w["guess"]) for w in found]))
         said = [w["text"] for w in story["captions"][0]["words"]]
         # Anu taps the third word, whether or not the app offered it.
@@ -367,46 +496,47 @@ class Probe:
         client.post(f"{kid}/words/{mine}/ask", json={"word": word()["word"]}).raise_for_status()
         question = asked(["word"])
         clip = client.get(f"{elder}/audio/prompt/{question['id']}").content
+        (self.home / "listen").mkdir(exist_ok=True)
         (self.home / "listen" / "app-her-own-voice.wav").write_bytes(clip)
         self.note("Asked about, in her own voice", word()["word"],
                   f"{seconds_of(clip):.1f} s, cut at {word()['clip_start']} to {word()['clip_end']}")
-        tell("app explanation", " ".join(n for n, _ in TAUGHT["te-IN"][2]), question["id"])
+        tell("app explained", EXPLAINED, question["id"])
         for _ in range(4):  # she says yes only to what is right
-            q = settled(lambda: asked(["spelling", "form", "meaning"]))
+            q = until(lambda: asked(["spelling", "form", "meaning"]))
             yes = q["kind"] == "meaning" or q["native"] in ("రోలు", "రోట్లో")
-            self.note(f"Read to her: {q['kind']}", q["native"], "She says yes" if yes else "She says no")
             client.post(f"{elder}/prompts/{q['id']}/answer", json={"yes": yes}).raise_for_status()
+            listed = client.get(kid).json()["list"]
+            self.note(f"Read to her: {q['kind']}", q["native"], f"She says {'yes' if yes else 'no'}. The list is now {listed and listed['terms']}")
             if q["kind"] == "meaning":
                 break
         if word()["stage"] != "approved":
             return self.note("Approved", "No", f"stage: {word()['stage']}")
-        done = settled(lambda: word()["question"] and word()["question"].get("roman") and word())
+        done = until(lambda: word()["question"] and word()["question"].get("roman") and word())
         self.note("Approved", f"{done['word']} ({done['roman']})", done["meaning"])
         self.note("For the next call", done["question"]["english"], f"{done['question']['native']} | {done['question']['roman']}")
-        for name, text in (("app new sentence", NEW), ("none of them", CASES["te-IN"]["none of them"])):
-            tell(name, text)
-            tries = word()["ai"]["tries"]
-            self.note("What the AI's page shows", word()["ai"]["state"], str([{k: t[k] for k in ("plain", "taught", "result")} for t in tries]))
-            if name == "app new sentence" and tries:
-                client.post(f"{kid}/tries/{tries[-1]['id']}/verdict", json={"yes": True}).raise_for_status()
-                self.note("After Anu listens and says it's there", word()["ai"]["state"])
-        listed = client.get(kid).json()["list"]
-        self.note("The list Sarvam was sent", str(listed["terms"]), f"version {listed['version']}")
+        story = tell("none of them", CASES["te-IN"]["none of them"])
+        tries = word()["ai"]["tries"]
+        self.note("Did the AI write her word there, though she didn't say it?", "Yes" if any(t["taught"] for t in tries) else "No",
+                  str([{k: t[k] for k in ("plain", "taught", "result")} for t in tries]))
+        if tries:
+            client.post(f"{kid}/tries/{tries[-1]['id']}/verdict", json={"yes": False}).raise_for_status()
+            self.note("After Anu listens and says it isn't there", client.get(kid).json()["stories"][0]["captions"][0]["native"],
+                      f"The word's page says: {word()['ai']['state']}")
 
-    STAGES = ("speech", "clips", "limits", "words", "voices", "dictate", "app")
+    STAGES = ("speech", "clips", "mixups", "limits", "noise", "words", "voices", "dictate", "app")
 
     def run(self, stages):
         for self.stage in stages:
             print(f"\n== {self.stage}: {getattr(self, self.stage).__doc__}")
-            self.meter.stage, before = self.stage, self.meter.answered
+            self.meter.stage, self.meter.reuse, before, reused = self.stage, False, self.meter.answered, self.meter.reused
             self.found[self.stage] = {"checks": [], "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
             try:
                 getattr(self, self.stage)()
             finally:
-                self.found[self.stage]["rupees"] = round(self.meter.answered - before, 3)
+                self.found[self.stage] |= {"rupees": round(self.meter.answered - before, 3), "reused": self.meter.reused - reused}
                 (self.home / "found.json").write_text(json.dumps(self.found, ensure_ascii=False, indent=1))
                 print(f"  This stage: about ₹{self.meter.answered - before:.2f}. In all: ₹{self.meter.answered:.2f} before GST, "
-                      f"at most ₹{self.meter.spent:.2f} with GST.")
+                      f"at most ₹{self.meter.spent:.2f} with GST. {self.meter.reused - reused} answers were reused.")
                 self.publish()
 
     def publish(self):
@@ -414,7 +544,7 @@ class Probe:
         RESULTS.mkdir(exist_ok=True)
         done = [s for s in self.STAGES if s in self.found]
         examples = [{k: a[k] for k in ("language", "sentence", "arm", "said", "heard", "found", "there", "inserted", "ms")}
-                    for a in self.found.get("speech", {}).get("kept", []) if "heard" in a]
+                    for a in self.graded("speech") + self.graded("mixups")]
         (RESULTS / "capabilities.json").write_text(json.dumps({
             "at": self.found[done[-1]]["at"], "sdk": version("sarvamai"), "voice": "computer voices",
             "rupees_at_published_prices": round(self.meter.answered, 2), "most_with_gst": round(self.meter.spent, 2),

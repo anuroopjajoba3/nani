@@ -55,7 +55,7 @@ def price(path, fields, audio):
     if path in ("/translate", "/transliterate"):
         return len(fields["input"]) * A_THOUSAND_LETTERS[path] / 1000, {"letters": len(fields["input"])}
     if path.endswith("/chat/completions") and fields["model"] == "sarvam-105b-conversations":
-        tokens = 2 * len(json.dumps(fields, ensure_ascii=False))  # far more than it can be. The answer says how many it was
+        tokens = len(json.dumps(fields, ensure_ascii=False))  # one a letter. In 77 real requests it was one for every five
         return (tokens * A_MILLION_TOKENS["in"] + fields["max_tokens"] * A_MILLION_TOKENS["out"]) / 1e6, {}
     raise OverLimit(f"The price of {path} is not known, so it was not sent.")
 
@@ -66,7 +66,8 @@ class Meter(httpx.BaseTransport):
         self.path, self.limit, self.inner, self.lock = path, limit, inner or httpx.HTTPTransport(), threading.Lock()
         path.parent.mkdir(parents=True, exist_ok=True)
         self.calls = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
-        self.reserved, self.stage = 0.0, None
+        self.reserved, self.stage, self.stopped = 0.0, None, False
+        self.reuse, self.reused, self.same_sound = False, 0, {}  # same_sound: files that differ only in their header
 
     @property
     def spent(self):
@@ -78,15 +79,30 @@ class Meter(httpx.BaseTransport):
         """Rupees before GST for the requests that Sarvam answered."""
         return sum(c["rupees"] for c in self.calls)
 
+    def earlier(self, path, asked):
+        """What Sarvam already answered to exactly this request. Speech is not kept, so it is always asked for again."""
+        same = lambda fields: {k: self.same_sound.get(v, v) if k == "audio" else v for k, v in fields.items()
+                               if k not in ("max_tokens", "seconds")}
+        for call in self.calls if path != "/text-to-speech" else ():
+            if call["path"] == path and call["status"] == 200 and same(call["asked"]) == same(asked):
+                if "choices" not in call["answer"] or call["answer"]["choices"][0]["finish_reason"] == "stop":
+                    return call
+
     def handle_request(self, request):
         path, (fields, audio) = request.url.path, unpack(request)
         most, counted = price(path, fields, audio)
+        asked = fields | ({"audio": sha(audio), **counted} if audio is not None else {})
+        if self.reuse and (known := self.earlier(path, asked)):
+            time.sleep(known["ms"] / 1000)  # it takes as long as it did, so waiting times stay true
+            self.reused += 1
+            return httpx.Response(200, json=known["answer"])
         with self.lock:
             if self.spent + (self.reserved + most) * GST > self.limit:
+                self.stopped = True
                 raise OverLimit(f"Stopped before passing ₹{self.limit:.2f}. Spent so far: ₹{self.spent:.2f} with GST.")
             self.reserved += most
         call = {"at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"), "stage": self.stage, "path": path,
-                "asked": fields | ({"audio": sha(audio), **counted} if audio is not None else {})}
+                "asked": asked}
         started = time.perf_counter()
         try:
             response = self.inner.handle_request(request)
