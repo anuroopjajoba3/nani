@@ -202,3 +202,81 @@ def test_daily_limit(app, client, family, monkeypatch):
     monkeypatch.setattr(app, "DAILY_LIMIT", 1)
     assert client.post(f"{kid}/messages", json={"text": "one"}).status_code == 200
     assert client.post(f"{kid}/messages", json={"text": "two"}).status_code == 429
+
+
+def word_when(client, kid, status):
+    for _ in range(100):
+        words = client.get(kid).json()["words"]
+        if words and words[0]["status"] == status:
+            return words[0]
+        time.sleep(0.05)
+    raise AssertionError(f"no word became {status}")
+
+
+@pytest.mark.parametrize("language", ["te-IN", "hi-IN", "ta-IN", "bn-IN"])
+def test_a_word_is_found_asked_and_explained(client, family, language):
+    kid, elder = family(language)
+    record(client, elder)
+    word = word_when(client, kid, "found")
+    assert word["word"] in word["line"] and word["end"] > word["start"] and word["meaning"] is None
+
+    assert client.post(f"{kid}/words/{word['id']}/ask", json={"word": word["word"]}).status_code == 200
+    assert client.post(f"{kid}/words/{word['id']}/ask", json={"word": word["word"]}).status_code == 409
+    prompt = client.get(elder).json()["prompts"][0]
+    assert prompt["kind"] == "word" and word["word"] in prompt["native"]
+    record(client, elder, prompt_id=prompt["id"])
+    word = word_when(client, kid, "explained")
+    assert word["meaning"] and word["answer_id"] != word["story_id"]
+    assert len(client.get(kid).json()["words"]) == 1  # an explanation is not searched for more words
+
+
+def test_an_unclear_or_skipped_answer_can_be_asked_again(app, client, family, monkeypatch):
+    kid, elder = family()
+    record(client, elder)
+    word = word_when(client, kid, "found")
+    ask = lambda: client.post(f"{kid}/words/{word['id']}/ask", json={"word": word["word"]})
+    ask()
+    client.post(f"{elder}/prompts/{client.get(elder).json()['prompts'][0]['id']}/done")
+    assert word_when(client, kid, "found")
+    monkeypatch.setattr(app.ai, "explain", lambda *a: None)
+    ask()
+    record(client, elder, prompt_id=client.get(elder).json()["prompts"][0]["id"])
+    assert word_when(client, kid, "found")["answer_id"]
+
+
+def test_a_failed_question_leaves_the_word_waiting(app, client, family, monkeypatch):
+    kid, elder = family()
+    record(client, elder)
+    word = word_when(client, kid, "found")
+
+    def broken(*args):
+        raise app.SarvamError("busy")
+
+    monkeypatch.setattr(app.ai, "speak", broken)
+    assert client.post(f"{kid}/words/{word['id']}/ask", json={"word": "x"}).status_code == 502
+    assert word_when(client, kid, "found")
+
+
+def test_a_misheard_word_can_be_added_by_hand(client, family):
+    kid, elder = family()
+    record(client, elder)
+    story = finished(client, kid)
+    new = {"story_id": story["id"], "line": 0, "word": "गाँव"}
+    assert client.post(f"{kid}/words", json=new).status_code == 200
+    assert client.post(f"{kid}/words", json=new | {"line": 99}).status_code == 404
+    assert client.post(f"{elder}/words", json=new).status_code == 403
+    other_kid, _ = family()
+    assert client.post(f"{other_kid}/words", json=new).status_code == 404
+    word = client.get(kid).json()["words"][0]["id"]
+    assert client.post(f"{other_kid}/words/{word}/ask", json={"word": "x"}).status_code == 409
+    client.post(f"{kid}/words/{word}/dismiss")
+    assert word not in [w["id"] for w in client.get(kid).json()["words"]]
+
+
+def test_made_up_words_are_dropped():
+    from sarvam import Sarvam
+    ai = Sarvam("test")
+    ai._json = lambda *a: {"words": [{"word": "రోలు", "line": 0, "guess": "a stone"},
+                                     {"word": "తిరగలి", "line": 0, "guess": "not in the line"},
+                                     {"word": "రోలు", "line": 7, "guess": "no such line"}]}
+    assert [w["word"] for w in ai.find_words(["రోలు లో దంచేది."], "te-IN")] == ["రోలు"]

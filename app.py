@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from audio import BadAudio, caption_lines, read_wav, split_on_pauses, write_wav
 from guide import GUIDE
 from languages import LANGUAGES
-from questions import QUESTIONS
+from questions import QUESTIONS, WORD_QUESTION
 
 ROOT = Path(__file__).parent
 
@@ -73,7 +73,7 @@ with db() as con:
             elder_token TEXT UNIQUE NOT NULL, kid_token TEXT UNIQUE NOT NULL, created TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS prompts (
             id INTEGER PRIMARY KEY, family_id INTEGER NOT NULL REFERENCES families(id),
-            kind TEXT NOT NULL,              -- 'daily' from the question list, 'kid' from the grandchild
+            kind TEXT NOT NULL,              -- 'daily' from the question list, 'kid' from the grandchild, 'word' about a word
             day TEXT,                        -- set for daily questions only
             english TEXT NOT NULL, native TEXT NOT NULL, audio TEXT NOT NULL,
             story_id INTEGER,                -- the story a grandchild is replying to
@@ -84,6 +84,14 @@ with db() as con:
             prompt_id INTEGER REFERENCES prompts(id), audio TEXT NOT NULL, seconds REAL NOT NULL,
             status TEXT NOT NULL,            -- 'working', 'ready' or 'failed'
             error TEXT, title TEXT, topics TEXT, follow_ups TEXT, captions TEXT, created TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS words (
+            id INTEGER PRIMARY KEY, family_id INTEGER NOT NULL REFERENCES families(id),
+            story_id INTEGER NOT NULL REFERENCES stories(id), word TEXT NOT NULL,
+            line TEXT NOT NULL, line_english TEXT NOT NULL, start REAL NOT NULL, "end" REAL NOT NULL,
+            guess TEXT,                      -- what the AI thought it meant, before the elder explained it
+            status TEXT NOT NULL,            -- 'found', 'asked', 'explained' or 'dismissed'
+            prompt_id INTEGER REFERENCES prompts(id), answer_id INTEGER REFERENCES stories(id),
+            meaning TEXT, created TEXT NOT NULL);
     """)
     if "elder_gender" not in [c["name"] for c in con.execute("PRAGMA table_info(families)")]:
         con.execute("ALTER TABLE families ADD COLUMN elder_gender TEXT NOT NULL DEFAULT 'Female'")
@@ -194,10 +202,49 @@ def ensure_daily(family):
         add_prompt(family, "daily", question["en"], native=question[family["language"]], day=today())
 
 
+def find_words(story, captions):
+    """List the words worth asking about. The story is already saved, so a failure here only means no list."""
+    try:
+        found = ai.find_words([c["native"] for c in captions], story["language"])
+    except Exception as e:
+        print(f"Could not look for words in story {story['id']}: {e!r}")
+        return
+    with db() as con:
+        for item in found:
+            if con.execute("SELECT 1 FROM words WHERE family_id=? AND word=?",
+                           (story["family_id"], item["word"])).fetchone():
+                continue
+            add_word(con, story, captions[item["line"]], item["word"], item["guess"])
+
+
+def add_word(con, story, caption, word, guess=None):
+    return con.execute(
+        "INSERT INTO words (family_id, story_id, word, line, line_english, start, \"end\", guess, status, created) "
+        "VALUES (?,?,?,?,?,?,?,?,'found',?)",
+        (story["family_id"], story["id"], word, caption["native"], caption["english"],
+         caption["start"], caption["end"], guess, now())).lastrowid
+
+
+def save_meaning(answer, captions):
+    """Write down what the elder said a word means. If they did not say, the word can be asked again."""
+    with db() as con:
+        word = con.execute("SELECT * FROM words WHERE prompt_id=?", (answer["prompt_id"],)).fetchone()
+    if not word:
+        return
+    try:
+        meaning = ai.explain(word["word"], word["line"], captions)
+    except Exception as e:
+        print(f"Could not write the meaning of word {word['id']}: {e!r}")
+        meaning = None
+    with db() as con:
+        con.execute("UPDATE words SET status=?, meaning=?, answer_id=? WHERE id=?",
+                    ("explained" if meaning else "found", meaning, answer["id"], word["id"]))
+
+
 def process(story_id):
     """Turn a saved recording into captions, a title, topics and follow-up questions."""
     with db() as con:
-        row = con.execute("""SELECT s.*, f.language, p.english AS question FROM stories s
+        row = con.execute("""SELECT s.*, f.language, p.english AS question, p.kind AS question_kind FROM stories s
                              JOIN families f ON f.id = s.family_id
                              LEFT JOIN prompts p ON p.id = s.prompt_id WHERE s.id=?""", (story_id,)).fetchone()
     try:
@@ -223,6 +270,10 @@ def process(story_id):
             con.execute("UPDATE stories SET status='ready', error=NULL, title=?, topics=?, follow_ups=?, captions=? "
                         "WHERE id=?", (card["title"], json.dumps(card["topics"]), json.dumps(card["follow_ups"]),
                                        json.dumps(captions, ensure_ascii=False), story_id))
+        if row["question_kind"] == "word":
+            save_meaning(row, captions)
+        else:
+            find_words(row, captions)
     except Exception as e:
         print(f"Could not process story {story_id}: {e!r}")
         message = str(e) if isinstance(e, SarvamError) else "Something went wrong while writing the captions."
@@ -290,7 +341,7 @@ def state(token: str):
         with db() as con:
             # What the grandchild said comes before today's question.
             prompts = con.execute("SELECT id, kind, native FROM prompts WHERE family_id=? AND done=0 "
-                                  "AND (kind='kid' OR day=?) ORDER BY kind='daily', id",
+                                  "AND (kind!='daily' OR day=?) ORDER BY kind='daily', id",
                                   (family["id"], today())).fetchall()
         lines = {k: v.replace("{kid}", family["kid_name"]) for k, v in GUIDE[family["language"]].items()}
         return shared | {"guide": lines, "prompts": [dict(p) for p in prompts], "problem": problem}
@@ -302,12 +353,15 @@ def state(token: str):
                                  WHERE s.family_id=? ORDER BY s.id DESC""", (family["id"],)).fetchall()
         sent = con.execute("SELECT id, english, native, story_id, done, created FROM prompts "
                            "WHERE family_id=? AND kind='kid' ORDER BY id", (family["id"],)).fetchall()
+        words = con.execute("SELECT * FROM words WHERE family_id=? AND status!='dismissed' ORDER BY id DESC",
+                            (family["id"],)).fetchall()
     return shared | {
         "elder_link": f"/n/{family['elder_token']}",
         "call_link": f"/c/{family['elder_token']}",
         "stories": [dict(s) | {k: json.loads(s[k] or "[]") for k in ("topics", "follow_ups", "captions")}
                     for s in stories],
         "sent": [dict(m) for m in sent],
+        "words": [{k: w[k] for k in w.keys() if k != "family_id"} for w in words],
     }
 
 
@@ -347,6 +401,9 @@ def finish_prompt(token: str, prompt_id: int):
     family = family_for(token, "elder")
     with db() as con:
         con.execute("UPDATE prompts SET done=1 WHERE id=? AND family_id=?", (prompt_id, family["id"]))
+        # A skipped word goes back on the list, so it can be asked another day.
+        con.execute("UPDATE words SET status='found' WHERE prompt_id=? AND family_id=? AND status='asked'",
+                    (prompt_id, family["id"]))
     return {"ok": True}
 
 
@@ -381,6 +438,64 @@ def send_message(token: str, message: Message):
                 raise HTTPException(404, "That story no longer exists.")
     spend()
     return {"id": add_prompt(family, "kid", text, story_id=message.story_id)}
+
+
+class NewWord(BaseModel):
+    story_id: int
+    line: int = Field(ge=0)
+    word: str = Field(min_length=1, max_length=60)
+
+
+@app.post("/api/f/{token}/words")
+def new_word(token: str, new: NewWord):
+    """A word the family noticed. It may be missing from the captions, because rare words are often misheard."""
+    family = family_for(token, "kid")
+    if not new.word.strip():
+        raise HTTPException(400, "Write the word first.")
+    with db() as con:
+        story = con.execute("SELECT * FROM stories WHERE id=? AND family_id=?", (new.story_id, family["id"])).fetchone()
+        captions = json.loads(story["captions"] or "[]") if story else []
+        if new.line >= len(captions):
+            raise HTTPException(404, "That line no longer exists.")
+        return {"id": add_word(con, story, captions[new.line], new.word.strip())}
+
+
+class Ask(BaseModel):
+    word: str = Field(min_length=1, max_length=60)
+
+
+@app.post("/api/f/{token}/words/{word_id}/ask")
+def ask_word(token: str, word_id: int, ask: Ask):
+    """Put the question to the elder, with the spelling the family confirmed."""
+    family = family_for(token, "kid")
+    word = ask.word.strip()
+    if not word:
+        raise HTTPException(400, "Write the word first.")
+    with db() as con:
+        # Claimed first, so two taps cannot ask twice.
+        if not con.execute("UPDATE words SET status='asked', word=? WHERE id=? AND family_id=? AND status='found'",
+                           (word, word_id, family["id"])).rowcount:
+            raise HTTPException(409, "That word is not waiting to be asked.")
+    try:
+        spend()
+        prompt_id = add_prompt(family, "word", WORD_QUESTION["en"].format(word=word),
+                               native=WORD_QUESTION[family["language"]].format(word=word))
+    except Exception:
+        with db() as con:
+            con.execute("UPDATE words SET status='found' WHERE id=?", (word_id,))
+        raise
+    with db() as con:
+        con.execute("UPDATE words SET prompt_id=? WHERE id=?", (prompt_id, word_id))
+    return {"ok": True}
+
+
+@app.post("/api/f/{token}/words/{word_id}/dismiss")
+def dismiss_word(token: str, word_id: int):
+    family = family_for(token, "kid")
+    with db() as con:
+        con.execute("UPDATE words SET status='dismissed' WHERE id=? AND family_id=? AND status='found'",
+                    (word_id, family["id"]))
+    return {"ok": True}
 
 
 @app.get("/api/f/{token}/guide/{key}")

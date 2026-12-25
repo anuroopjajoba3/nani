@@ -4,6 +4,8 @@ Grandparents tell stories in Telugu, Hindi, Tamil or Bengali. Grandchildren hear
 
 The grandparent never has to read or type. One tap starts it, every step is spoken in their language, and a recording sends itself when they stop.
 
+**Nani's words.** The app looks through each story for old and regional words, and gives the AI's guess at each meaning. A family member listens, fixes the spelling, and asks. The grandparent hears the question and explains it by talking, and the entry in the family's dictionary comes from that explanation, with the recording beside it.
+
 Built for the Sarvam year-end hackathon, Call Family More track.
 
 ## Run it
@@ -30,6 +32,7 @@ Phones allow the microphone only on `https://` addresses, so to use Nani on a ph
 | The grandchild's replies, into Telugu or Hindi | Chat | `sarvam-105b-conversations` |
 | Speaking the questions, replies and every instruction | Text to speech | `bulbul:v4-flash`, and `bulbul:v3` for the female Tamil voice |
 | Story title, topics and follow-up questions | Chat with a JSON schema | `sarvam-105b-conversations` |
+| Finding unusual words, and writing down the meaning they gave | Chat with a JSON schema | `sarvam-105b-conversations` |
 
 Recordings longer than 28 seconds are cut at natural pauses, because Sarvam takes at most 30 seconds per request. Caption times inside a piece are estimated from the length of each sentence.
 

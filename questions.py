@@ -146,3 +146,12 @@ QUESTIONS = [
         "bn-IN": "নাতি-নাতনিদের আপনি সবচেয়ে বড় কোন উপদেশটা দিতে চান?",
     },
 ]
+
+# Asked about a word from one of their own stories. Written by hand, like the questions above.
+WORD_QUESTION = {
+    "en": "What does \u201c{word}\u201d mean?",
+    "te-IN": "మీరు కథ చెప్తూ ఒక మాట అన్నారు: {word}. {word} అంటే ఏమిటి? నాకు చెప్తారా?",
+    "hi-IN": "आपने कहानी में एक शब्द कहा था: {word}। {word} का मतलब क्या होता है? ज़रा मुझे बताइए।",
+    "ta-IN": "நீங்க கதை சொல்லும்போது ஒரு வார்த்தை சொன்னீங்க: {word}. {word} அப்படின்னா என்ன? எனக்குச் சொல்றீங்களா?",
+    "bn-IN": "আপনি গল্প বলার সময় একটা কথা বলেছিলেন: {word}। {word} মানে কী? আমাকে বলবেন?",
+}

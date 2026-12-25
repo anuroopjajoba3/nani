@@ -175,7 +175,7 @@ async function elder() {
   function tellPrompt() {
     const prompt = state.prompts[0];
     return prompt
-      ? speak(guide(prompt.kind === "kid" ? "from" : "daily"), `${base}/audio/prompt/${prompt.id}`, guide("howto"))
+      ? speak(guide(prompt.kind === "daily" ? "daily" : "from"), `${base}/audio/prompt/${prompt.id}`, guide("howto"))
       : speak(guide("free"));
   }
 
@@ -299,7 +299,7 @@ async function call() {
   };
   ["hello", "free", "talk", "still", "bye", "bye_empty"].forEach((key) => load(key, `${base}/guide/${key}`));
   if (prompt) {
-    load("intro", `${base}/guide/${prompt.kind === "kid" ? "from" : "daily"}`);
+    load("intro", `${base}/guide/${prompt.kind === "daily" ? "daily" : "from"}`);
     load("prompt", `${base}/audio/prompt/${prompt.id}`);
   }
 
@@ -412,11 +412,100 @@ async function grandchild() {
     },
   }, `Copy ${state.elder_name}'s link`);
 
+  const dictionary = h("section", { class: "dictionary" });
+  const tab = h("button", { class: "secondary", onclick: () => showWords(!wordsOpen) }, `${state.elder_name}'s words`);
+  let wordsOpen = false;
+
   app.replaceChildren(...[state.practice && practiceBar(),
     h("header", {}, h("h1", {}, `${state.elder_name}'s stories`),
-      h("div", { class: "actions" }, share, h("a", { class: "primary", href: state.call_link, target: "_blank", rel: "noopener" }, icon("phone"), "Practice call"))),
+      h("div", { class: "actions" }, tab, share, h("a", { class: "primary", href: state.call_link, target: "_blank", rel: "noopener" }, icon("phone"), "Practice call"))),
     h("main", { class: "desk" }, story,
-      h("aside", {}, h("h2", {}, "All stories"), search, count, list))].filter(Boolean));
+      h("aside", {}, h("h2", {}, "All stories"), search, count, list)),
+    dictionary].filter(Boolean));
+  dictionary.hidden = true;
+
+  // ---- Their words ----
+
+  const clip = new Audio();
+  let clipEnd = Infinity;
+  clip.addEventListener("timeupdate", () => { if (clip.currentTime >= clipEnd) clip.pause(); });
+  // Plays the elder's real recording, from one moment to another.
+  const playClip = (id, start = 0, end = Infinity) => {
+    story.querySelector("audio")?.pause();
+    clip.pause();
+    clipEnd = end;
+    clip.src = `${base}/audio/story/${id}#t=${start}`;
+    clip.play().catch(() => notice("Could not play that recording."));
+  };
+  const listenTo = (label, ...where) =>
+    h("button", { class: "link", onclick: () => playClip(...where) }, icon("play"), label);
+
+  function showWords(open) {
+    wordsOpen = open;
+    clip.pause();
+    story.querySelector("audio")?.pause();
+    app.querySelector(".desk").hidden = open;
+    dictionary.hidden = !open;
+    tab.textContent = open ? "Back to stories" : `${state.elder_name}'s words`;
+    if (open) drawWords();
+  }
+
+  function drawWords() {
+    const known = state.words.filter((w) => w.status === "explained");
+    const asked = state.words.filter((w) => w.status === "asked").length;
+    const entries = h("dl", {});
+    const none = h("p", {});
+    const find = h("input", { type: "search", placeholder: "Search a word or a meaning", "aria-label": "Search words", oninput: draw });
+    function draw() {
+      const q = find.value.trim().toLowerCase();
+      const found = known.filter((w) => `${w.word} ${w.meaning}`.toLowerCase().includes(q));
+      none.textContent = found.length ? "" : known.length ? `${state.elder_name} hasn't explained that one yet.`
+        : `No words yet. Open a story, choose a word, and ask ${state.elder_name} what it means.`;
+      entries.replaceChildren(...found.map((w) => h("div", { class: "letter" },
+        h("dt", { lang: state.language }, w.word),
+        h("dd", {}, h("p", {}, w.meaning),
+          w.guess && h("p", { class: "guess" }, `The AI had guessed: ${w.guess}`),
+          h("div", { class: "actions" },
+            listenTo(`Hear ${state.elder_name} explain it`, w.answer_id),
+            listenTo("Hear it in the story", w.story_id, w.start, w.end))))));
+    }
+    draw();
+    dictionary.replaceChildren(h("h2", {}, `${state.elder_name}'s words`),
+      h("p", { class: "from" }, `Every meaning here comes from ${state.elder_name}, not from the AI.`,
+        asked ? ` ${asked} still to be answered.` : ""), find, none, entries);
+  }
+
+  function wordList(s) {
+    const mine = state.words.filter((w) => w.story_id === s.id);
+    const act = (button, path, data) => {
+      button.disabled = true;
+      return post(`${base}/words${path}`, data).then(refresh).then(drawStory)
+        .catch((e) => { notice(e.message); button.disabled = false; });
+    };
+    const rows = mine.map((w) => {
+      const spelling = h("input", { value: w.word, maxlength: 60, lang: state.language, "aria-label": "The word" });
+      return h("li", {},
+        w.status === "found" ? spelling : h("b", { lang: state.language }, w.word),
+        h("p", {}, w.status === "explained" ? w.meaning : w.status === "asked" ? `Waiting for ${state.elder_name} to explain it.`
+          : w.answer_id ? `${state.elder_name} answered, but no meaning came through. You can ask again.`
+          : w.guess ? `The AI's guess: ${w.guess}` : "Added by you"),
+        h("div", { class: "actions" }, listenTo("Hear it", w.story_id, w.start, w.end),
+          w.answer_id && listenTo("Hear the answer", w.answer_id),
+          w.status === "found" && h("button", { class: "secondary", onclick: (e) => act(e.currentTarget, `/${w.id}/ask`, { word: spelling.value }) }, `Ask ${state.elder_name}`),
+          w.status === "found" && h("button", { class: "link", onclick: (e) => act(e.currentTarget, `/${w.id}/dismiss`) }, "Skip")));
+    });
+    const line = h("select", { "aria-label": "Where it was said" },
+      s.captions.map((c, i) => h("option", { value: i }, `${clock(c.start)}  ${c.english || c.native}`)));
+    const word = h("input", { maxlength: 60, placeholder: "The word, as they say it", "aria-label": "Word to add" });
+    return h("section", { class: "words-found" }, h("h3", {}, "Words to ask about"),
+      h("p", { class: "from" }, "Listen first and fix the spelling if it's wrong. Rare words are the ones AI mishears."),
+      rows.length > 0 && h("ul", {}, rows),
+      h("details", {}, h("summary", {}, "Add a word you heard"), line, word,
+        h("button", { class: "secondary", onclick: (e) => {
+          if (!word.value.trim()) { word.focus(); return; }
+          act(e.currentTarget, "", { story_id: s.id, line: Number(line.value), word: word.value });
+        } }, "Add word")));
+  }
 
   const searchable = (s) => [s.title, s.question, ...s.topics,
     ...s.captions.flatMap((c) => [c.english, c.native])].join(" ").toLowerCase();
@@ -432,6 +521,8 @@ async function grandchild() {
         h("span", {}, `${date(s.created)} · ${clock(s.seconds)}`)))));
   }
 
+  const snapshot = (s) => JSON.stringify([s ?? null, state.words.filter((w) => w.story_id === s?.id)]);
+
   function open(id) {
     openId = id;
     drawStory();
@@ -442,7 +533,7 @@ async function grandchild() {
   function drawStory() {
     story.querySelector("audio")?.pause();
     const s = state.stories.find((x) => x.id === openId);
-    shown = JSON.stringify(s ?? null);
+    shown = snapshot(s);
     if (!s) {
       story.replaceChildren(h("article", { class: "letter" },
         h("h2", {}, `Ask ${state.elder_name} something`),
@@ -460,6 +551,7 @@ async function grandchild() {
         h("button", { class: "secondary", onclick: () => post(`${base}/stories/${s.id}/retry`).then(refresh).catch((e) => notice(e.message)) }, "Try captions again")),
       s.topics.length > 0 && h("p", { class: "topics" }, s.topics.map((topic) =>
         h("button", { onclick: () => { search.value = query = topic; drawList(); } }, topic)))),
+      s.status === "ready" && s.question_kind !== "word" ? wordList(s) : "",
       composer(s.id, s.follow_ups));
   }
 
@@ -552,9 +644,10 @@ async function grandchild() {
     drawList();
     // Redraw the open story only if it changed and nobody is typing or listening.
     const s = state.stories.find((x) => x.id === openId);
-    const busy = story.querySelector("textarea")?.value || story.querySelector(".live") ||
+    const busy = story.querySelector("textarea")?.value || story.contains(document.activeElement) && document.activeElement.matches("input, select") || story.querySelector(".live") ||
       [...story.querySelectorAll("audio")].some((a) => !a.paused);
-    if (JSON.stringify(s ?? null) !== shown && !busy) drawStory();
+    if (snapshot(s) !== shown && !busy) drawStory();
+    if (wordsOpen && !dictionary.querySelector("input")?.value && clip.paused) drawWords();
   }
 
   drawStory();

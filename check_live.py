@@ -50,6 +50,7 @@ for language in sys.argv[1:] or LANGUAGES:
             print(f"[{c['start']:.1f}-{c['end']:.1f}s] {c['native']}\n    {c['english']}")
         english = [c["english"] for c in captions]
         print("Card:  ", ai.describe(QUESTION, " ".join(english)))
+        print("Words: ", ai.find_words([c["native"] for c in captions], language))
         for elder, voice in (("Female", "Female"), ("Male", "Male")):
             family = {"language": language, "voice": voice, "elder_gender": elder, "elder_name": "Nani"}
             for i, reply in enumerate(REPLIES):
