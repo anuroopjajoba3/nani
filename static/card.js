@@ -200,7 +200,8 @@ function secondStudent(w, ctx) {
     if (t.result === "waiting") return line("", didSheSayIt(w, t, ctx));
     const right = ["plain", "taught"].includes(t.result);
     return line(t.result === "absent" ? "" : h("span", { class: "pen yours", role: "img", "aria-label": `Marked by ${state.kid_name}` }, icon(right ? "check" : "cross")),
-      `${day(t.created)}: ${aiResult(t, elder)} `, told && h("button", { class: "link", onclick: () => openStory(t.story_id, true) }, "See the report card"));
+      `${day(t.created)}: ${aiResult(t, elder)} `, told && h("button", { class: "link", onclick: () => openStory(t.story_id, true) }, "See the report card"), " ",
+      h("button", { class: "link", onclick: (e) => act(e.currentTarget, `/tries/${t.id}/verdict`, { yes: t.verdict !== "said" }) }, "Change my answer"));
   });
   const off = !!w.off_list_at;
   return h("section", { class: "page" }, h("h3", {}, "Sarvam's AI", h("span", {}, " hears it")),

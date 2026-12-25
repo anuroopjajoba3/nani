@@ -144,7 +144,7 @@ blockquote p:first-child { font-size: 1.2rem; line-height: 1.7; }
 
 .notebook { position: relative; display: grid; background: var(--sheet); border-radius: 4px; box-shadow: 0 1px 0 var(--rule), 0 14px 30px -22px var(--ink); }
 .page { --row: 1.875rem; --margin: 3.5rem; min-width: 0; padding: var(--row) 1.1rem calc(var(--row) * 1.5) 0; line-height: var(--row);
-  background: linear-gradient(90deg, transparent calc(var(--margin) - 1px), #d9857f 0, #d9857f var(--margin), transparent 0),
+  background: linear-gradient(90deg, transparent calc(var(--margin) - 2px), #e09a94 0, #e09a94 var(--margin), transparent 0),
     repeating-linear-gradient(transparent 0 calc(var(--row) - 1px), #cfe1ee 0 var(--row)); }
 .page > :not(ul) { margin-left: calc(var(--margin) + .8rem); }
 .page h3 { font-size: 1.0625rem; }
@@ -152,7 +152,7 @@ blockquote p:first-child { font-size: 1.2rem; line-height: 1.7; }
 .standing { font-size: 1.35rem; font-weight: 700; margin-bottom: var(--row); }
 .page ul { list-style: none; margin: 0; padding: 0; }
 .page li { display: grid; grid-template-columns: var(--margin) minmax(0, 1fr); column-gap: .8rem; }
-.page .link { min-height: var(--row); padding: 0; vertical-align: top; }
+.page .link { min-height: var(--row); padding: 0; margin-right: .6rem; vertical-align: top; }
 .page .secondary { min-height: 46px; margin-block: 7px; background: var(--sheet); }
 .margin { display: grid; justify-items: center; height: var(--row); align-items: center; }
 .pen { color: var(--red); font-size: 1.5rem; line-height: 1; }

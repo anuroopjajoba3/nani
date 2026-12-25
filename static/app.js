@@ -382,7 +382,7 @@ async function call() {
 
 async function grandchild() {
   let state = await api(base), query = "", shown = "", justApproved = null;
-  let view = "stories", storyId = null, wordId = null, openReport = null;
+  let view = "stories", storyId = null, wordId = null, openReport = null, showReport = false;
   const elder = state.elder_name;
   document.title = `${elder}'s words`;
 
@@ -421,7 +421,7 @@ async function grandchild() {
     draw();
     if (id && matchMedia("(max-width: 860px)").matches) main.scrollIntoView();
   }
-  const openStory = (id, report = false) => { openReport = report ? id : null; location.hash = `story/${id}`; };
+  const openStory = (id, report = false) => { openReport = report ? id : null; showReport = report; location.hash = `story/${id}`; };
 
   function draw() {
     tabs.forEach((tab, i) => { if ((i === 0) === (view === "words")) tab.setAttribute("aria-current", "page"); else tab.removeAttribute("aria-current"); });
@@ -518,6 +518,7 @@ async function grandchild() {
     }
     const waiting = state.words.flatMap((w) => w.ai.tries.filter((t) => t.story_id === s.id && t.result === "waiting").map((t) => [w, t]));
     const report = h("details", { class: "report-card", ontoggle: async () => {
+      openReport = report.open ? s.id : null;
       if (!report.open || report.childElementCount > 1) return;
       try { report.append(await reportCard(s, state)); } catch (e) { notice(e.message); }
     } }, h("summary", {}, "The AI's report card"));
@@ -537,7 +538,9 @@ async function grandchild() {
     s.status === "ready" && report,
     composer(s.id, s.follow_ups),
     h("p", { class: "tidy" }, h("button", { class: "link", onclick: (e) => deleteStory(e.currentTarget, s) }, "Delete this recording"))].filter(Boolean));
-    if (openReport === s.id) { report.open = true; openReport = null; report.scrollIntoView({ block: "center" }); }
+    report.open = openReport === s.id;
+    if (showReport) report.scrollIntoView();
+    showReport = false;
   }
 
   async function deleteStory(button, s) {
