@@ -247,6 +247,25 @@ def test_the_length_of_a_voice_note_is_read_from_the_file():
         run.seconds_of(b"something else")
 
 
+def test_a_voice_memo_converted_on_a_mac_can_be_used(lab):
+    """afconvert writes this newer kind of header for an iPhone's recording. It stopped the first walk through the pilot."""
+    sound = audio.write_wav(speech(2))
+    samples = sound[44:]
+    fmt = struct.pack("<HHIIHHHHI", 0xFFFE, 1, 16000, 32000, 2, 16, 22, 16, 4) + bytes.fromhex("0100000000001000800000aa00389b71")
+    body = b"WAVEfmt " + struct.pack("<I", len(fmt)) + fmt + b"data" + struct.pack("<I", len(samples)) + samples
+    memo = b"RIFF" + struct.pack("<I", len(body)) + body
+    assert run.ordinary(memo) == sound and run.ordinary(sound) == sound and run.ordinary(b"OggS") == b"OggS"
+
+    lab("pilot", words=2, each=1, without=0, speakers=("e1",))
+    first = next((run.folder("pilot") / "audio").iterdir())
+    first.write_bytes(memo)
+    assert run.Test("pilot").audio[first.name] == sound
+    first.write_bytes(b"\0\0\0\x1cftypM4A ")
+    with pytest.raises(run.Problem, match=f"{first.name}: Only WAV files"):
+        run.Test("pilot")
+
+
+
 def test_the_protocol_quotes_the_real_power_figures():
     text = (Path(run.HERE) / "PROTOCOL.md").read_text(encoding="utf-8")
     rise = power.changes(0.5, 0.7)

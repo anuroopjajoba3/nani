@@ -65,6 +65,19 @@ def listed(text):
     return [part.strip() for part in text.split(";") if part.strip()]
 
 
+def ordinary(data):
+    """The same sound under the ordinary WAV header. A Mac writes a newer one when it converts an iPhone's voice memo, and
+    Python could not read that before 3.12."""
+    at = data.find(b"fmt ") + 8
+    if data[:4] != b"RIFF" or at < 8 or data[at:at + 2] != b"\xfe\xff":
+        return data
+    out = io.BytesIO()
+    with wave.open(io.BytesIO(data[:at] + data[at + 24:at + 26] + data[at + 2:])) as old, wave.open(out, "wb") as new:
+        new.setparams(old.getparams())
+        new.writeframes(old.readframes(old.getnframes()))
+    return out.getvalue()
+
+
 def seconds_of(data):
     """The length of a WAV or Ogg Opus recording, without needing any audio software."""
     if data[:4] == b"OggS":
@@ -78,7 +91,7 @@ def seconds_of(data):
         with wave.open(io.BytesIO(data)) as w:
             return w.getnframes() / w.getframerate()
     except (wave.Error, EOFError) as e:
-        raise Problem("A recording is neither WAV nor Ogg.") from e
+        raise Problem("Only WAV files and WhatsApp voice notes can be used. PILOT.md shows how to convert others.") from e
 
 
 def sha(data):
@@ -116,11 +129,15 @@ class Test:
             raise Problem(f"{s['file']}: {s['speaker'] or 'nobody'} is not in speakers.csv.")
         if not s["file"] or not path.is_file():
             raise Problem(f"No recording called {s['file'] or '(blank)'} in {path.parent}.")
-        data = path.read_bytes()
+        try:
+            data = ordinary(path.read_bytes())
+            seconds = seconds_of(data)
+        except (Problem, wave.Error, EOFError) as e:
+            raise Problem(f"{s['file']}: {e}") from e
         if sha(data) in self.seen:
             raise Problem(f"{s['file']} is in the test twice.")
         self.seen.add(sha(data))
-        if not 0.5 <= seconds_of(data) <= 30:
+        if not 0.5 <= seconds <= 30:
             raise Problem(f"{s['file']} must be between half a second and 30 seconds long.")
         self.audio[s["file"]] = data
         if not s["reference"]:
@@ -224,7 +241,7 @@ def check_apart(test):
     pilot = {lexicon.key(w["word"]) for w in read_table(folder("pilot") / "words.csv")}
     if both := [w["word"] for w in test.words if lexicon.key(w["word"]) in pilot]:
         raise Problem(f"These words were in the pilot, so they cannot be used again: {', '.join(sorted(set(both)))}.")
-    heard = {sha(p.read_bytes()) for p in (folder("pilot") / "audio").glob("*") if p.is_file()}
+    heard = {sha(ordinary(p.read_bytes())) for p in (folder("pilot") / "audio").glob("*") if p.is_file()}
     if used := [f for f, d in test.audio.items() if sha(d) in heard]:
         raise Problem(f"These recordings were in the pilot: {', '.join(used)}.")
 
