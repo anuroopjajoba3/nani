@@ -50,7 +50,19 @@ for language in sys.argv[1:] or LANGUAGES:
             print(f"[{c['start']:.1f}-{c['end']:.1f}s] {c['native']}\n    {c['english']}")
         english = [c["english"] for c in captions]
         print("Card:  ", ai.describe(QUESTION, " ".join(english)))
-        print("Words: ", ai.find_words([c["native"] for c in captions], language))
+        found = ai.find_words([c["native"] for c in captions], language)
+        print("Words: ", found)
+        # One word all the way round, as if she had explained it by telling this story. Have a fluent speaker read these.
+        word, line = (found[0]["word"], found[0]["line"]) if found else (captions[0]["native"].split()[0], 0)
+        nani = {"language": language, "voice": "Female", "elder_gender": "Female", "elder_name": "Nani"}
+        print("One word:", word, "| in English letters:", ai.roman(word, language))
+        print("Spellings:", ai.spellings(word, captions[line]["native"], captions, language))
+        meaning = ai.explain(word, captions[line]["native"], captions) or "An old word from the story."
+        print("Meaning:", meaning, "| read back to her as:", ai.read_back(meaning, nani))
+        print("Call question:", ai.question(word, meaning, captions))
+        taught = ai.listen(piece, language, terms=[word])
+        timed = sum(w["start"] is not None for w in taught.words)
+        print(f"With the word on the list: {taught}\n    {timed} of {len(taught.words)} words have times, {taught.ms} ms")
         for elder, voice in (("Female", "Female"), ("Male", "Male")):
             family = {"language": language, "voice": voice, "elder_gender": elder, "elder_name": "Nani"}
             for i, reply in enumerate(REPLIES):
