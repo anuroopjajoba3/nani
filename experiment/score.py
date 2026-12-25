@@ -88,9 +88,10 @@ def judge(test, sentence, answer):
     said, speaker, text = sentence["said"], sentence["speaker"], answer["transcript"]
     accepted = test.accepted(speaker, said) if said else []
     word = next((w["word"] for w in test.mine(speaker) if said and lexicon.key(w["spelling"]) == lexicon.key(said)), None)
+    # A word must be heard in the form that was said, but it is wrong wherever nobody said it, whatever its ending.
     inserted = {w["word"] for w in test.mine(speaker) if w["word"] != word
-                and lexicon.heard([w["spelling"], *listed(w["accept"])], text, endings=False)
-                and not lexicon.heard([w["spelling"], *listed(w["accept"])], sentence["reference"], endings=False)}
+                and lexicon.heard([w["spelling"], *listed(w["accept"])], text)
+                and not lexicon.heard([w["spelling"], *listed(w["accept"])], sentence["reference"])}
     errors, words = other_errors(sentence["reference"], text, accepted)
     return {"file": sentence["file"], "speaker": speaker, "word": word, "said": said,
             "ending": bool(said) and lexicon.key(said) != lexicon.key(word),
