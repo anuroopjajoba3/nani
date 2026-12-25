@@ -319,8 +319,7 @@ def read_meaning_back(word_id, done=WAITING):
     word, family = word_and_family(word_id)
     try:
         spend()
-        said = " ".join(c["native"] for c in her_answer(word))
-        native = word["meaning_native"] or ai.read_back(word["meaning"], family, said)
+        native = word["meaning_native"] or ai.read_back(word["meaning"], family)
         with db() as con:
             con.execute("UPDATE words SET meaning_native=? WHERE id=?", (native, word_id))
         add_prompt(family, "meaning", word["meaning"], native=native, about=word_id, done=done)
@@ -341,18 +340,13 @@ def finish_word(word_id):
         print(f"Could not finish word {word_id}: {e!r}")
 
 
-def her_answer(word):
-    """The captions of the recording in which she explained the word."""
-    with db() as con:
-        story = con.execute("SELECT * FROM stories WHERE id=?", (word["answer_id"],)).fetchone()
-        return store.captions(con, story) if story else []
-
-
 def make_question(word, family):
     """A question for the grandchild to ask on the phone, drawn from what she said when she explained the word."""
     if not word["answer_id"]:
         return
-    captions = her_answer(word)
+    with db() as con:
+        answer = con.execute("SELECT * FROM stories WHERE id=?", (word["answer_id"],)).fetchone()
+        captions = store.captions(con, answer) if answer else []
     try:
         asked = ai.question(word["word"], word["meaning"], captions) if captions else None
     except Exception as e:

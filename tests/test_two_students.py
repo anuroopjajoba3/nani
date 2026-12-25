@@ -52,7 +52,7 @@ class Stub:
         self.voices.append(text)
         return audio.write_wav(speech(1))
 
-    def read_back(self, meaning, family, said=""): return "దంచడానికి వాడే పెద్ద రాయి."
+    def read_back(self, meaning, family): return "దంచడానికి వాడే పెద్ద రాయి."
     def translate(self, text, family): return "ఏ పిన్ని అందులో కారం దంచేది?"
     def roman(self, text, language): return {"రోలు": "rolu"}.get(text, "ye pinni?")
     def describe(self, question, story): return {"title": "The mortar", "topics": [], "follow_ups": []}
@@ -239,9 +239,9 @@ def test_the_spelling_is_worked_out_before_the_meaning(nani):
     asked = []
     explain, back = nani.ai.explain, nani.ai.read_back
     nani.ai.explain = lambda word, line, captions: asked.append(word) or explain(word, line, captions)
-    nani.ai.read_back = lambda meaning, family, said="": asked.append(said) or back(meaning, family)
+    nani.ai.read_back = lambda meaning, family: asked.append(meaning) or back(meaning, family)
     nani.teach()
-    assert asked == ["రోలు", EXPLAINED]  # not రోజుల్లో, which is what Saaras wrote, and read back in her own words
+    assert asked == ["రోలు", "A big stone for pounding."]  # not రోజుల్లో, which is what Saaras wrote
 
 
 def test_she_is_asked_about_what_saaras_wrote_if_the_other_form_is_wrong(nani):

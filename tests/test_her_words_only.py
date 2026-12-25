@@ -19,7 +19,7 @@ SAID = [{"native": "రోలు అంటే రాయి.", "english": "Rolu i
 
 def answering(reply):
     ai = Sarvam("test")
-    ai._json = ai._chat = lambda *a: reply(*a) if callable(reply) else reply
+    ai._json = ai._chat = lambda *a, **_: reply(*a) if callable(reply) else reply
     ai.plain_translate = lambda text, family: "సాదా అనువాదం"
     return ai
 
@@ -102,6 +102,14 @@ def test_the_meaning_is_read_back_in_her_script_or_translated_plainly():
     def broken(*a):
         raise SarvamError("busy", 429)
     assert answering(broken).read_back("A stone for pounding", FAMILY) == "సాదా అనువాదం"
+
+
+def test_she_hears_exactly_what_the_grandchild_reads():
+    """With her own sentences in the request, Sarvam said those again. The entry had her mother in it, she had said her
+    aunt, and her aunt is what she would have heard and said yes to."""
+    sent = []
+    answering(lambda system, user: sent.append(user) or "పెద్ద రాయి.").read_back("A big stone. Her mother brought it.", FAMILY)
+    assert sent == ["A big stone. Her mother brought it."]
 
 
 def test_a_blank_setting_does_not_hide_the_one_a_folder_up(monkeypatch, tmp_path):

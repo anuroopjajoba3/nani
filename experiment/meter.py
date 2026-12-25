@@ -55,7 +55,7 @@ def price(path, fields, audio):
     if path in ("/translate", "/transliterate"):
         return len(fields["input"]) * A_THOUSAND_LETTERS[path] / 1000, {"letters": len(fields["input"])}
     if path.endswith("/chat/completions") and fields["model"] == "sarvam-105b-conversations":
-        tokens = len(json.dumps(fields, ensure_ascii=False))  # one a letter. In 77 real requests it was one for every five
+        tokens = len(json.dumps(fields, ensure_ascii=False)) / 2  # one for two letters. In 90 real requests it was one for five
         return (tokens * A_MILLION_TOKENS["in"] + fields["max_tokens"] * A_MILLION_TOKENS["out"]) / 1e6, {}
     raise OverLimit(f"The price of {path} is not known, so it was not sent.")
 

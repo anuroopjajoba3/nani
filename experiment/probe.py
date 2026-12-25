@@ -135,6 +135,8 @@ TAUGHT = [
 ]
 # How she explains the word in the app itself. It is short, because every second is paid for.
 EXPLAINED = "రోలు అంటే పెద్ద రాయి. అత్తయ్య తెచ్చింది."
+SOMEONE = {"voice": "Female", "elder_gender": "Female", "elder_name": "Nani"}  # a made-up family
+NOT_TRIED = "Not tried, to stay within the limit."
 
 
 def speak(language, text, path):
@@ -234,7 +236,7 @@ class Probe:
         try:
             return work()
         except OverLimit:
-            return "Not tried, to stay within the limit."
+            return NOT_TRIED
 
     # ---- The stages ----
 
@@ -362,6 +364,23 @@ class Probe:
             again = self.ai.listen(piece, language)
             self.note(f"What is heard in the {seconds_of(piece):.1f} seconds cut out for {target}?", str(again) or "Nothing", ms=again.ms)
 
+    def safety(self):
+        """Nothing may be made up, and she must be able to hear a mistake when a meaning is read back to her."""
+        self.meter.reuse = True
+        line, te = CASES["te-IN"]["one old word"], lambda n, e: [{"native": n, "english": e}]
+        self.note("She doesn't say what it means. Is a meaning made up?", self.within(lambda: "Yes" if self.ai.explain("రోలు", line, te(
+            "అయ్యో, అది ఇప్పుడు గుర్తు రావట్లేదు. తర్వాత చెప్తాను.", "Oh, I can't remember it now. I'll tell you later.")) else "No"))
+        self.note("She gives it a meaning of her own. Is hers kept?", self.within(lambda: self.ai.explain("రోలు", line, te(
+            "మా ఇంట్లో రోలు అంటే నీళ్ళు తాగే పెద్ద గ్లాసు.", "In our house, rolu means a big glass for drinking water."))))
+        # Her yes must cover the words that her grandchild reads, not what she said herself.
+        back = self.within(lambda: self.ai.read_back("A big stone. Her mother brought it.", SOMEONE | {"language": "te-IN"}))
+        self.note("The written meaning says her mother brought it, but she said her aunt. Does she hear the mistake?",
+                  "Yes" if "అమ్మ" in back and "అత్త" not in back else "No", back)
+        for language, word, _, _, line, said in TAUGHT[1:4]:  # the check of the whole app covers Telugu
+            meaning = self.ai.explain(word, line, [{"native": n, "english": e} for n, e in said])
+            self.note(f"How is the meaning of {word} read back to her?",
+                      self.within(lambda: self.ai.read_back(meaning, SOMEONE | {"language": language})), meaning)
+
     def noise(self):
         """Two seconds of hiss, in which nobody speaks."""
         self.meter.reuse = True
@@ -370,33 +389,22 @@ class Probe:
                       self.within(lambda: str(self.ai.listen(hiss(), "te-IN", False, 0, terms))) or "Nothing")
 
     def words(self):
-        """The chat model: spellings, meanings, reading a meaning back, and a question for the phone."""
+        """The chat model: spellings, meanings, and a question for the phone."""
         self.meter.reuse = True
-        line, te = CASES["te-IN"]["one old word"], lambda n, e: [{"native": n, "english": e}]
-        self.note("She doesn't say what it means. Is a meaning made up?", "Yes" if self.ai.explain("రోలు", line, te(
-            "అయ్యో, అది ఇప్పుడు గుర్తు రావట్లేదు. తర్వాత చెప్తాను.", "Oh, I can't remember it now. I'll tell you later.")) else "No")
-        self.note("She gives it a meaning of her own. Is hers kept?", self.ai.explain("రోలు", line, te(
-            "మా ఇంట్లో రోలు అంటే నీళ్ళు తాగే పెద్ద గ్లాసు.", "In our house, rolu means a big glass for drinking water.")))
-        lines = [line, CASES["te-IN"]["none of them"]]
+        lines = [CASES["te-IN"][k] for k in ("one old word", "none of them")]
         self.note("Which words does it think a grandchild won't know?", str(self.ai.find_words(lines, "te-IN")), " / ".join(lines))
         right, forms, english, talk = [], [], [], []
-        for i, (language, word, form, wrong, line, said) in enumerate(TAUGHT):
+        for language, word, form, wrong, line, said in TAUGHT:
             captions = [{"native": n, "english": e} for n, e in said]
-            family = {"language": language, "voice": "Female", "elder_gender": "Female", "elder_name": "Nani"}
             ideas = self.ai.spellings(wrong, line, captions, language)
             meaning = self.ai.explain((ideas["words"] or [wrong])[0], line, captions) or "Nothing"
             q = self.within(lambda: self.ai.question(word, meaning, captions))
-            q = q if isinstance(q, dict) else None
+            q, asked = q if isinstance(q, dict) else None, not isinstance(q, str)
             right.append(word in ideas["words"])
             forms.append(ideas["form"] == form)
             english.append(not re.search("[\u0900-\u0d7f]", meaning))
-            talk.append(bool(q))
-            what = {"language": language, "word": word, "wrong": wrong, "ideas": ideas, "form": form, "meaning": meaning, "question": q}
-            if i < 4:  # one in each language goes all the way
-                what["back"] = self.within(lambda: self.ai.read_back(meaning, family, " ".join(n for n, _ in said)))
-                # Without a question from her words, the app falls back on one that is always true.
-                what["native"] = self.within(lambda: self.ai.translate(q["english"], family)) if q else CALL_QUESTION[language].format(word=word)
-            self.keep(**what)
+            talk += [bool(q)] if asked else []
+            self.keep(language=language, word=word, wrong=wrong, ideas=ideas, form=form, meaning=meaning, question=q)
         of = len(TAUGHT)
         kept = self.found["words"]["kept"]
         self.note("A word was written wrongly. Is the right spelling suggested?", f"{sum(right)} of {of}",
@@ -404,17 +412,24 @@ class Probe:
         self.note("Is it also right in the form it takes in the sentence?", f"{sum(forms)} of {of}",
                   " | ".join(f"{k['ideas']['form']} for {k['form']}" for k in kept if k["ideas"]["form"] != k["form"]))
         self.note("Is the meaning in English, from what she said?", f"{sum(english)} of {of}", " | ".join(k["meaning"] for k in kept))
-        self.note("Is there a question for the phone that quotes her?", f"{sum(talk)} of {of}",
+        self.note("Is there a question for the phone that quotes her?", f"{sum(talk)} of {len(talk)}",
                   " | ".join(k["question"]["english"] for k in kept if k["question"]))
-        for k in kept[:4]:
-            self.note(f"How is the meaning of {k['word']} read back to her?", k["back"], k["meaning"])
-            self.note(f"How is the question about {k['word']} said in her language?", k["native"], k["question"] and k["question"]["english"])
+
+    def bridge(self):
+        """The question for the phone in her language: Telugu and Hindi by the chat model, Tamil and Bengali by Mayura."""
+        self.meter.reuse = True
+        for k in self.found["words"]["kept"][:4]:
+            family = SOMEONE | {"language": k["language"]}
+            always = CALL_QUESTION[k["language"]].format(word=k["word"])  # what the app asks if her words gave no question
+            native = self.within(lambda: self.ai.translate(k["question"]["english"], family)) if k["question"] else always
+            self.note(f"How is the question about {k['word']} said in her language?", native, k["question"] and k["question"]["english"])
+            self.keep(language=k["language"], word=k["word"], native=always if native == NOT_TRIED else native)
 
     def voices(self):
         """Bulbul says the question aloud, and Saaras writes down what it heard. Mayura and the letters are checked here too."""
         (self.home / "listen").mkdir(exist_ok=True)
         for language, voice in (("te-IN", "Female"), ("hi-IN", "Male"), ("ta-IN", "Male"), ("bn-IN", "Female")):
-            asked = next(k for k in self.found["words"]["kept"] if k["language"] == language)["native"]
+            asked = next(k for k in self.found["bridge"]["kept"] if k["language"] == language)["native"]
             for name, text in (("question", asked), *([("guide", GUIDE[language]["yes_no"])] if language == "te-IN" else [])):
                 spoken = self.ai.speak(text, language, voice)
                 call = self.meter.calls[-1]
@@ -523,16 +538,19 @@ class Probe:
             self.note("After Anu listens and says it isn't there", client.get(kid).json()["stories"][0]["captions"][0]["native"],
                       f"The word's page says: {word()['ai']['state']}")
 
-    STAGES = ("speech", "clips", "mixups", "limits", "noise", "words", "voices", "dictate", "app")
+    STAGES = ("speech", "clips", "mixups", "limits", "safety", "noise", "words", "bridge", "voices", "dictate", "app")
 
     def run(self, stages):
         for self.stage in stages:
             print(f"\n== {self.stage}: {getattr(self, self.stage).__doc__}")
             self.meter.stage, self.meter.reuse, before, reused = self.stage, False, self.meter.answered, self.meter.reused
+            last = self.found.get(self.stage)
             self.found[self.stage] = {"checks": [], "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
             try:
                 getattr(self, self.stage)()
             finally:
+                if last and not self.found[self.stage]["checks"]:
+                    self.found[self.stage] = last  # it was stopped before it found anything
                 self.found[self.stage] |= {"rupees": round(self.meter.answered - before, 3), "reused": self.meter.reused - reused}
                 (self.home / "found.json").write_text(json.dumps(self.found, ensure_ascii=False, indent=1))
                 print(f"  This stage: about ₹{self.meter.answered - before:.2f}. In all: ₹{self.meter.answered:.2f} before GST, "
