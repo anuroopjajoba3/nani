@@ -20,23 +20,10 @@ from audio import BadAudio, caption_lines, read_wav, split_on_pauses, write_wav
 from guide import GUIDE
 from languages import LANGUAGES, SPEECH
 from questions import QUESTIONS, WORD_QUESTION
+from sarvam import Practice, SarvamError, connect, load_env
 
 ROOT = Path(__file__).parent
-
-
-def load_env():
-    """Read .env beside the app, or one folder up. Real environment variables win."""
-    for path in (ROOT / ".env", ROOT.parent / ".env"):
-        if path.exists():
-            for line in path.read_text().splitlines():
-                name, sep, value = line.strip().partition("=")
-                if sep and not name.startswith("#"):
-                    os.environ.setdefault(name.strip(), value.strip().strip("'\""))
-
-
 load_env()
-from sarvam import Practice, SarvamError, connect  # noqa: E402  (needs the key loaded first)
-
 DATA = Path(os.environ.get("NANI_DATA", ROOT / "data"))
 AUDIO = DATA / "audio"
 AUDIO.mkdir(parents=True, exist_ok=True)

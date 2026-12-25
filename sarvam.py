@@ -4,11 +4,16 @@ import json
 import os
 import re
 import time
+from pathlib import Path
 
 from sarvamai import SarvamAI
 from sarvamai.core.api_error import ApiError
 
 from languages import LANGUAGES, SPEECH
+
+ROOT = Path(__file__).parent
+# Sarvam's published prices before GST, in rupees for a minute of audio. Checked on 2026-12-25.
+RUPEES_A_MINUTE = {"saaras:v4": 0.49, "dictate-v1": 0.50}
 
 RESPECTFUL_YOU = {"te-IN": "మీరు", "hi-IN": "आप", "ta-IN": "நீங்க", "bn-IN": "আপনি"}
 # Never acceptable to an elder. The chat model slips into these now and then.
@@ -26,8 +31,33 @@ MESSAGES = {
 }
 
 
+def load_env():
+    """Read .env beside the app, or one folder up. Real environment variables win."""
+    for path in (ROOT / ".env", ROOT.parent / ".env"):
+        if path.exists():
+            for line in path.read_text().splitlines():
+                name, sep, value = line.strip().partition("=")
+                if sep and not name.startswith("#"):
+                    os.environ.setdefault(name.strip(), value.strip().strip("'\""))
+
+
 class SarvamError(Exception):
-    pass
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status  # Sarvam's HTTP status, if it answered at all
+
+
+class Heard(str):
+    """A transcript that carries its evidence: what was asked of which model, when each word was said, and how long
+    the answer took. Everywhere else it is ordinary text."""
+    model = request = None
+    ms, words, raw = 0, (), None
+
+    @classmethod
+    def of(cls, text, **evidence):
+        heard = cls(text)
+        heard.__dict__.update(evidence)
+        return heard
 
 
 class Sarvam:
@@ -44,7 +74,8 @@ class Sarvam:
                     time.sleep(1.5 * 2 ** attempt)
                     continue
                 print(f"Sarvam HTTP {e.status_code}: {e.body}")
-                raise SarvamError(MESSAGES.get(e.status_code, f"Sarvam returned an error ({e.status_code}).")) from e
+                raise SarvamError(MESSAGES.get(e.status_code, f"Sarvam returned an error ({e.status_code})."),
+                                  e.status_code) from e
             except Exception as e:
                 if attempt < 3:
                     time.sleep(1.5 * 2 ** attempt)
@@ -52,19 +83,44 @@ class Sarvam:
                 print(f"Sarvam request failed: {e!r}")
                 raise SarvamError("Could not reach Sarvam. Check the internet connection.") from e
 
-    def listen(self, wav: bytes, language: str, english=False, piece=0) -> str:
+    def listen(self, wav: bytes, language: str, english=False, piece=0, terms=()) -> Heard:
         """Speech to text. With english=True, speech in any language comes back as English.
 
+        terms are words to listen out for. They nudge this one request and leave the model as it was.
         piece is the position within a recording; only practice mode uses it.
         """
-        r = self._call(
-            self.client.speech_to_text.transcribe,
-            file=("speech.wav", wav, "audio/wav"),
-            model="saaras:v4",
-            mode="translate" if english else "transcribe",
-            language_code=language,
-        )
-        return (r.transcript or "").strip()
+        took = []
+
+        def timed(**kwargs):
+            started = time.perf_counter()
+            r = self.client.speech_to_text.transcribe(**kwargs)
+            took.append(round((time.perf_counter() - started) * 1000))
+            return r
+
+        request = {
+            # WhatsApp voice notes are Ogg files, and Sarvam reads them as they are.
+            "file": ("speech.ogg", wav, "audio/ogg") if wav[:4] == b"OggS" else ("speech.wav", wav, "audio/wav"),
+            "model": "saaras:v4",
+            "mode": "translate" if english else "transcribe",
+            "language_code": language,
+        }
+        if terms:
+            request["keyterms"] = list(terms)
+        try:
+            # Sarvam times the words of a transcript, but not of a translation.
+            r = self._call(timed, **request, **({} if english else {"timestamp_granularity": "word"}))
+        except SarvamError as e:
+            if english or e.status not in (400, 422):
+                raise
+            r = self._call(timed, **request)  # captions matter more than word times
+        return Heard.of((r.transcript or "").strip(), model="saaras:v4", ms=took[-1], request=r.request_id, raw=r,
+                        words=[{"text": w.text, "start": w.start, "end": w.end} for w in r.words or []])
+
+    def roman(self, text: str, language: str) -> str:
+        """Text in an Indian script, written the way it sounds in English letters."""
+        r = self._call(self.client.text.transliterate, input=text, source_language_code=language,
+                       target_language_code="en-IN")
+        return r.transliterated_text.strip()
 
     def translate(self, text: str, family: dict) -> str:
         """The grandchild's English, in the elder's language."""
@@ -235,9 +291,18 @@ class Practice:
     PROMPT = {"te-IN": "మీ పెళ్ళి రోజు ఎలా జరిగింది?", "hi-IN": "आपकी शादी का दिन कैसा था?", "ta-IN": "உங்கள் கல்யாண நாள் எப்படி இருந்தது?",
               "bn-IN": "আপনার বিয়ের দিনটি কেমন ছিল?"}
 
-    def listen(self, wav, language, english=False, piece=0):
+    def listen(self, wav, language, english=False, piece=0, terms=()):
         lines = self.ENGLISH if english else self.STORY[language]
-        return lines[piece % len(lines)]
+        text = lines[piece % len(lines)]
+        seconds, words = (len(wav) - 44) / 32000, [] if english else text.split()
+        each = seconds / max(1, len(words))
+        return Heard.of(text, model="practice", words=[
+            {"text": w, "start": round(i * each, 2), "end": round((i + 1) * each, 2)} for i, w in enumerate(words)])
+
+    ROMAN = {"te-IN": "edlabandi", "hi-IN": "bailgaadi", "ta-IN": "maattu vandi", "bn-IN": "gorur gaari"}
+
+    def roman(self, text, language):
+        return self.ROMAN[language]
 
     def translate(self, text, family):
         return self.PROMPT[family["language"]]
