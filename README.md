@@ -4,6 +4,8 @@
 
 ![Nani tells a story in Telugu. The app finds a word the family doesn't know, she explains it, and her voice becomes the entry.](docs/nanis-words-story.jpg)
 
+**[Watch the demo (77 seconds)](docs/hello-nani-demo.mp4)** The drawings show how it works in a family, and the end shows the real app with sample data. Sarvam computer voices play everyone.
+
 **Nani's words.** The app looks through each story for old and regional words, and gives the AI's guess at each meaning. A family member listens, fixes the spelling, and asks. The grandparent hears the question and explains it by talking, and the entry in the family's dictionary comes from that explanation, with the recording beside it.
 
 ![The dictionary page, shown with sample data](docs/nanis-words-dictionary.png)
