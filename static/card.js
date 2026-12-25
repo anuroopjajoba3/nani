@@ -53,7 +53,7 @@ export function wordCard(w, ctx) {
     h("p", { class: "tidy" }, h("button", { class: "link", onclick: async (e) => {
       const button = e.currentTarget;
       if (await sure(`Delete “${w.word}”, its meaning and every recording of it by ${state.kid_name}? ${elder}'s stories stay.`, "Delete word")) {
-        act(button, `/words/${w.id}`, null, remove);
+        if (await act(button, `/words/${w.id}`, null, remove)) location.hash = "words";
       }
     } }, "Delete this word")));
 }
@@ -79,14 +79,13 @@ function headword(word, language) {
 
 function teacher(w, ctx) {
   const { state } = ctx, elder = state.elder_name, approved = w.stage === "approved";
-  const spoken = w.clip_start == null ? [w.start, w.end] : [w.clip_start, w.clip_end];
   return h("article", { class: "letter word-letter" },
     approved
       ? h("div", { class: `postmark${ctx.justApproved === w.id ? " stamping" : ""}` }, h("span", {}, "Approved"), h("b", {}, day(w.approved_at)))
       : h("div", { class: "no-stamp" }, w.stage === "found" ? "Not taught yet" : `Waiting for ${elder}`),
     headword(w.word, state.language),
     w.roman && h("p", { class: "roman" }, w.roman),
-    h("div", { class: "actions" }, sound(`Hear ${elder} say it`, clip(w.story_id, ...spoken), "secondary"),
+    h("div", { class: "actions" }, w.clip_start != null && sound(`Hear ${elder} say it`, clip(w.story_id, w.clip_start, w.clip_end), "secondary"),
       w.answer_id && sound("Hear the explanation", story(w.answer_id))),
     meaning(w, ctx), sentence(w, ctx), approved ? proof(w, ctx) : steps(w, ctx));
 }

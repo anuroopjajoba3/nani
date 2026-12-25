@@ -442,9 +442,9 @@ async function grandchild() {
   // What still has to be done before anyone can be recorded.
   function drawTodo() {
     setup.replaceChildren(...[
-      !state.consent_at && h("p", {}, `${elder} hasn't agreed to be recorded yet. Open the link on ${elder}'s phone. It says aloud what happens to the recordings, and ${elder} presses green to agree. `,
+      state.ready && !state.consent_at && h("p", {}, `${elder} hasn't agreed to be recorded yet. Open the link on ${elder}'s phone. It says aloud what happens to the recordings, and ${elder} presses green to agree. `,
         h("button", { class: "link", onclick: copyLink }, `Copy ${elder}'s link`)),
-      !state.ready && h("p", {}, "Nothing is sent to Sarvam yet. Switch off training on your content in the Sarvam account, then add SARVAM_TRAINING_OFF=yes to .env and restart."),
+      !state.ready && h("p", {}, "Nothing is sent to Sarvam yet. First switch off training on your content in the Sarvam account, then add SARVAM_TRAINING_OFF=yes to .env and restart."),
     ].filter(Boolean));
   }
 
@@ -454,6 +454,7 @@ async function grandchild() {
     try {
       await send(base + path, data);
       await refresh(true);
+      return true;
     } catch (e) { notice(e.message); button.disabled = false; }
   }
   const context = () => ({ state, act, refresh, openStory, justApproved });
@@ -609,15 +610,25 @@ async function grandchild() {
       lines[i].append(panel);
       chosen = { button, panel };
     }
+    // From the keyboard, each line is one stop, and the arrow keys move along its words.
+    function walk(e) {
+      const step = { ArrowRight: "nextElementSibling", ArrowLeft: "previousElementSibling" }[e.key];
+      const next = step && e.target[step];
+      if (!next) return;
+      e.preventDefault();
+      e.target.tabIndex = -1;
+      next.tabIndex = 0;
+      next.focus();
+    }
     const spoken = (c, i) => (c.words ?? c.native.split(" ").map((text) => ({ text, start: null }))).flatMap((word, at) => {
       const heard = word.start != null && tries.find(([, t]) => word.start >= t.start - 0.01 && word.end <= t.end + 0.01);
-      return [h("button", { tabindex: -1, lang: state.language, class: heard && heard[1].taught && !heard[1].plain && heard[1].result === "waiting" ? "unsure" : null,
+      return [h("button", { tabindex: at ? -1 : 0, lang: state.language, class: heard && heard[1].taught && !heard[1].plain && heard[1].result === "waiting" ? "unsure" : null,
         title: heard ? `${heard[0].word}: ${heard[1].result === "waiting" ? "not checked yet" : "checked"}` : null,
         onclick: (e) => choose(e.currentTarget, i, at, word) }, word.text), " "];
     });
     const lines = s.captions.map((c, i) => h("div", { class: "line" },
       h("button", { class: "english", onclick: () => { audio.currentTime = c.start; audio.play(); } }, c.english || "Play this part"),
-      h("p", { class: "native" }, spoken(c, i))));
+      h("p", { class: "native", onkeydown: walk }, spoken(c, i))));
     const draw = () => {
       toggle.replaceChildren(icon(audio.paused ? "play" : "pause"));
       toggle.setAttribute("aria-label", audio.paused ? "Play" : "Pause");
