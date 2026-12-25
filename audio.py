@@ -133,8 +133,7 @@ def time_words(lines, words, offset=0.0):
             mine.append(waiting.pop(0))
         if lexicon.key("".join(w["text"] for w in mine)) != target:
             waiting, mine = [], [{"text": t, "start": None, "end": None} for t in line["native"].split()]
-        line["words"] = [{"text": w["text"], **{k: None if w[k] is None else round(w[k] + offset, 2) for k in ("start", "end")}}
-                         for w in mine]
+        line["words"] = [{**w, **{k: None if w[k] is None else round(w[k] + offset, 2) for k in ("start", "end")}} for w in mine]
     for before, line in zip([None, *lines], lines):  # a line runs until the next one starts
         if line["words"] and line["words"][0]["start"] is not None:
             start = max(line["words"][0]["start"] - 0.1, before["start"] if before else offset)

@@ -286,6 +286,8 @@ def prepare_checks(word_id, captions):
 
         if form and lexicon.key(form) == lexicon.key(first):
             form = None
+        with db() as con:  # whatever was held since she last explained it is out of date
+            con.execute("UPDATE prompts SET done=1 WHERE id IN (SELECT id FROM (" + HELD_FOR_WORD + "))", (word_id, word_id))
         for kind, text in [("spelling", first), *(("spelling", o) for o in rest), ("form", form)]:
             if text:
                 source = "heard" if lexicon.heard([text], said, endings=False) else "typed" if text == word["word"] else "suggested"
@@ -421,9 +423,12 @@ def process(story_id):
 
         captions = []
         for i, (a, b) in enumerate(spans):
-            native = taught[i] if taught and taught[i] else plain[i]
+            # With a list, Saaras wrote a taught word for two seconds of hiss. So where it hears nothing without the
+            # list, nothing was said.
+            native = taught[i] if taught and taught[i] and plain[i] else plain[i]
+            heard = lexicon.beside(native.words, plain[i].words)
             if native or english[i]:
-                captions += time_words(caption_lines(a / 16000, b / 16000, native, english[i]), native.words, a / 16000)
+                captions += time_words(caption_lines(a / 16000, b / 16000, native, english[i]), heard, a / 16000)
         if not captions:
             raise SarvamError("No words could be heard in this recording.")
         try:
@@ -560,6 +565,7 @@ def state(token: str):
                                         s.captions, s.created, p.english AS question, p.kind AS question_kind
                                  FROM stories s LEFT JOIN prompts p ON p.id = s.prompt_id
                                  WHERE s.family_id=? ORDER BY s.id DESC""", (family["id"],)).fetchall()
+        stories = [dict(s) | {"captions": store.captions(con, s)} for s in stories]
         sent = con.execute("SELECT id, english, native, story_id, done, created FROM prompts "
                            "WHERE family_id=? AND kind='kid' ORDER BY id", (family["id"],)).fetchall()
         words = store.read_words(con, family["id"])
@@ -568,8 +574,7 @@ def state(token: str):
     return shared | {
         "elder_link": f"/n/{family['elder_token']}",
         "call_link": f"/c/{family['elder_token']}",
-        "stories": [dict(s) | {k: json.loads(s[k] or "[]") for k in ("topics", "follow_ups", "captions")}
-                    for s in stories],
+        "stories": [s | {k: json.loads(s[k] or "[]") for k in ("topics", "follow_ups")} for s in stories],
         "sent": [dict(m) for m in sent],
         "words": words,
         "list": dict(listed) | {"terms": json.loads(listed["terms"])} if listed else None,
@@ -768,7 +773,7 @@ def new_word(token: str, new: NewWord):
     family, text = family_for(token, "kid"), real_word(new.word)
     with db() as con:
         story = con.execute("SELECT * FROM stories WHERE id=? AND family_id=?", (new.story_id, family["id"])).fetchone()
-        captions = json.loads(story["captions"] or "[]") if story else []
+        captions = store.captions(con, story) if story else []
         if new.line >= len(captions):
             raise HTTPException(404, "That line no longer exists.")
         if known := store.same_word(con, family["id"], text):
@@ -961,7 +966,7 @@ def ai_missed(token: str, word_id: int, missed: Missed):
     family = family_for(token, "kid")
     with db() as con:
         word, story = family_word(con, family, word_id, approved=True), family_story(con, family, missed.story_id)
-        captions = json.loads(story["captions"] or "[]")
+        captions = store.captions(con, story)
         if missed.line >= len(captions) or missed.at >= len(captions[missed.line].get("words", [])):
             raise HTTPException(404, "That line no longer exists.")
         if word["approved_at"] > story["created"] or story["id"] == word["answer_id"]:

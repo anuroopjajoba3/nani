@@ -620,9 +620,10 @@ async function grandchild() {
       next.tabIndex = 0;
       next.focus();
     }
-    const spoken = (c, i) => (c.words ?? c.native.split(" ").map((text) => ({ text, start: null }))).flatMap((word, at) => {
+    const spoken = (c, i) => (c.words ?? c.native.split(" ").map((text) => ({ text, start: null }))).flatMap((word, at, all) => {
+      if (!word.text) return [];  // it was written because of the list, and the family says it was not said
       const heard = word.start != null && tries.find(([, t]) => word.start >= t.start - 0.01 && word.end <= t.end + 0.01);
-      return [h("button", { tabindex: at ? -1 : 0, lang: state.language, class: heard && heard[1].taught && !heard[1].plain && heard[1].result === "waiting" ? "unsure" : null,
+      return [h("button", { tabindex: at === all.findIndex((w) => w.text) ? 0 : -1, lang: state.language, class: heard && heard[1].taught && !heard[1].plain && heard[1].result === "waiting" ? "unsure" : null,
         title: heard ? `${heard[0].word}: ${heard[1].result === "waiting" ? "not checked yet" : "checked"}` : null,
         onclick: (e) => choose(e.currentTarget, i, at, word) }, word.text), " "];
     });

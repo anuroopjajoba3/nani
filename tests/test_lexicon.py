@@ -79,3 +79,22 @@ def test_the_grandchilds_state_follows_their_tries():
                          ([again], "again"), ([again, unsent], "practiced"), ([again, sent], "waiting"),
                          ([again, yes], "approved"), ([yes, unsent], "approved")):
         assert lexicon.grandchild_state(tries) == state
+
+
+def test_what_was_heard_without_the_list_is_kept_beside_each_change():
+    words = lambda text: [{"text": w, "start": float(i), "end": i + 1.0} for i, w in enumerate(text.split())]
+    changed = lambda taught, plain: [(w["text"], w["alone"]) for w in lexicon.beside(words(taught), words(plain)) if "alone" in w]
+    assert changed("মা জাঁতা ঘোরাত", "মা যাতা ঘোরাত") == [("জাঁতা", "যাতা")]
+    assert changed("সবাই টুংরিবাবা বলে", "সবাই উরি বাবা বলে") == [("টুংরিবাবা", "উরি বাবা")]
+    assert changed("ఒక మాట వండి ఉంది", "ఒక బండి ఉంది") == [("మాట", "బండి"), ("వండి", "")]
+    assert changed("ఒక రోలు ఉంది", "ఒక ఉంది") == [("రోలు", "")] and changed("ఒక పెళ్లి.", "ఒక పెళ్ళి") == []
+
+
+def test_only_the_word_she_did_not_say_goes_back():
+    words = lexicon.beside([{"text": t, "start": float(i), "end": i + 1.0} for i, t in enumerate("రోలు పక్కన రోకలి".split())],
+                           [{"text": t} for t in "రోడ్డు పక్కన రోజు".split()])
+    line = {"native": "రోలు పక్కన రోకలి", "words": words}
+    assert lexicon.settled([line], [(2.0, 3.0)])[0]["native"] == "రోలు పక్కన రోజు"
+    gone = {"native": "ఒక రోలు ఉంది", "words": [{"text": "ఒక", "start": 0.0, "end": 1.0}, {"text": "రోలు", "start": 1.0, "end": 2.0, "alone": ""}]}
+    assert lexicon.settled([gone], [(1.0, 2.0)])[0]["native"] == "ఒక" and len(gone["words"]) == 2  # the others keep their places
+    assert lexicon.settled([{"native": "పాత కథ"}], [(0, 1)]) == [{"native": "పాత కథ"}]

@@ -110,8 +110,10 @@ def approved_words(con, family_id):
     """What is on the AI's list: each word with the spellings the elder agreed to, and how well the AI knows it alone."""
     spellings = by_word(con, "spellings", family_id, "x.verdict='yes'")
     tries = by_word(con, "tries", family_id, "x.student='ai'")
+    asking = {row[0] for row in con.execute("SELECT s.word_id FROM prompts p JOIN spellings s ON s.id = p.about "
+                                            "WHERE p.family_id=? AND p.kind='form' AND p.done=0", (family_id,))}
     return [{
-        "id": w["id"], "created": w["approved_at"],
+        "id": w["id"], "created": w["approved_at"], "held": w["id"] in asking,
         "spellings": [s["text"] for s in sorted(spellings[w["id"]], key=lambda s: s["kind"] == "form")],
         "known": lexicon.known(result(t) for t in tries[w["id"]]),
     } for w in con.execute("SELECT id, approved_at FROM words WHERE family_id=? AND approved_at IS NOT NULL "
@@ -128,6 +130,13 @@ def current_list(con, family_id, when):
     con.execute("INSERT INTO vocabularies (family_id, version, terms, created) VALUES (?,?,?,?)",
                 (family_id, version, json.dumps(terms, ensure_ascii=False), when))
     return con.execute("SELECT * FROM vocabularies WHERE family_id=? AND version=?", (family_id, version)).fetchone()
+
+
+def captions(con, story):
+    """A story's captions, without the taught words that the family says were not said there."""
+    refused = con.execute("SELECT start, \"end\" FROM tries WHERE story_id=? AND student='ai' AND verdict='not said' "
+                          "AND taught=1 AND plain=0 AND start IS NOT NULL", (story["id"],)).fetchall()
+    return lexicon.settled(json.loads(story["captions"] or "[]"), refused)
 
 
 def same_word(con, family_id, spelling, but=None):
@@ -163,7 +172,8 @@ def read_words(con, family_id):
             "spellings": [{k: s[k] for k in ("id", "text", "kind", "source", "verdict", "verdict_at")} for s in ways],
             "grandchild": {"state": lexicon.grandchild_state(said),
                            "tries": [{k: t[k] for k in ("id", "sent_at", "verdict", "verdict_at", "created")} for t in said]},
-            "ai": {"state": lexicon.ai_state(results), "known": lexicon.known(results), "tries": [
+            "ai": {"state": lexicon.ai_state(results), "known": lexicon.known(results),
+                   "held": any(("form", s["id"]) in waiting for s in ways), "tries": [
                 {k: t[k] for k in ("id", "story_id", "start", "end", "plain", "taught", "verdict", "result", "created")}
                 for t in listened]},
         })

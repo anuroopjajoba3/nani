@@ -212,7 +212,7 @@ function secondStudent(w, ctx) {
       tries.slice(-5)),
     w.asked_to_use ? h("p", { class: "from" }, `${elder} has been asked for a new sentence with this word.`)
       : h("button", { class: "secondary", onclick: (e) => act(e.currentTarget, `/words/${w.id}/use`) }, `Ask ${elder} to use it again`),
-    h("p", { class: "from" }, off ? "Not on the AI's list. " : w.ai.known >= 3 ? "Heard three times in a row without the list, so it no longer needs a place on it. " : "On the AI's list. ",
+    h("p", { class: "from" }, off ? "Not on the AI's list. " : w.ai.held ? `It goes on the AI's list once ${elder} has said how it sounds in a sentence. ` : w.ai.known >= 3 ? "Heard three times in a row without the list, so it no longer needs a place on it. " : "On the AI's list. ",
       h("button", { class: "link", onclick: (e) => act(e.currentTarget, `/words/${w.id}/list`, { yes: off }) }, off ? "Put it back" : "Take it off")));
 }
 

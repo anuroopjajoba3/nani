@@ -52,7 +52,7 @@ class Stub:
         self.voices.append(text)
         return audio.write_wav(speech(1))
 
-    def read_back(self, meaning, family): return "దంచడానికి వాడే పెద్ద రాయి."
+    def read_back(self, meaning, family, said=""): return "దంచడానికి వాడే పెద్ద రాయి."
     def translate(self, text, family): return "ఏ పిన్ని అందులో కారం దంచేది?"
     def roman(self, text, language): return {"రోలు": "rolu"}.get(text, "ye pinni?")
     def describe(self, question, story): return {"title": "The mortar", "topics": [], "follow_ups": []}
@@ -135,7 +135,8 @@ def test_she_teaches_a_word_that_the_ai_misheard(nani):
     assert [p["kind"] for p in nani.client.get(nani.elder).json()["prompts"]][:1] == ["spelling"]
     nani.says("spelling", True)
     assert nani.word()["stage"] == "approved" and nani.word()["word"] == "రోలు"
-    assert nani.client.get(nani.kid).json()["list"]["terms"] == ["రోలు"]
+    # On its own, the word made Saaras write రోలులో where she had said రోట్లో. So it waits for her second answer.
+    assert nani.client.get(nani.kid).json()["list"] is None and nani.word()["ai"]["held"]
     nani.says("form", True)
     nani.says("meaning", True)
     word = nani.until(lambda: nani.word()["question"] and nani.word(), "a question for the phone")
@@ -143,7 +144,7 @@ def test_she_teaches_a_word_that_the_ai_misheard(nani):
     assert [(s["text"], s["source"], s["verdict"]) for s in word["spellings"]] == [
         ("రోలు", "heard", "yes"), ("రోజుల్లో", "heard", None), ("రోట్లో", "suggested", "yes")]
     listed = nani.client.get(nani.kid).json()["list"]
-    assert listed["terms"] == ["రోలు", "రోట్లో"] and listed["version"] == 2
+    assert listed["terms"] == ["రోలు", "రోట్లో"] and listed["version"] == 1 and not word["ai"]["held"]
     assert word["question"]["english"] == "Which aunt pounded chilli in it?" and word["question"]["quote"]
     assert word["ai"]["state"] == word["grandchild"]["state"] == "none"  # being taught proves nothing yet
 
@@ -173,7 +174,10 @@ def test_nothing_is_official_if_she_says_no(nani):
     nani.do(f"/words/{word_id}/check", word="రోలు")  # the family types it, and she still has the last word
     assert nani.asked("spelling")["native"] == "రోలు" and nani.word()["stage"] == "checking"
     nani.says("spelling", True)
-    assert nani.word()["stage"] == "approved" and nani.asked("form")
+    assert nani.word()["stage"] == "approved" and nani.client.get(nani.kid).json()["list"] is None
+    nani.says("form", False)  # she never says it that way, so the word goes on the list by itself
+    assert "form" not in [p["kind"] for p in nani.client.get(nani.elder).json()["prompts"]]  # asked once, though she explained twice
+    assert nani.client.get(nani.kid).json()["list"]["terms"] == ["రోలు"]
 
 
 def test_the_ai_is_tried_only_on_new_speech_and_marked_by_a_person(nani):
@@ -198,6 +202,34 @@ def test_the_ai_is_tried_only_on_new_speech_and_marked_by_a_person(nani):
         else:
             nani.do(f"/tries/{nani.word()['ai']['tries'][-1]['id']}/verdict", yes=yes)
             assert nani.word()["ai"]["state"] == state
+
+
+def test_a_caption_goes_back_if_she_did_not_say_the_word(nani):
+    """Saaras really did this to a computer voice: with the list, "on the road" became "in the mortar"."""
+    nani.teach()
+    said, written = "మా మామయ్య రోడ్డులో పచ్చడి అమ్మేవాడు.", "మా మామయ్య రోలులో పచ్చడి అమ్మేవాడు."
+    nani.tell(said, written)
+    line = lambda: nani.client.get(nani.kid).json()["stories"][0]["captions"][0]
+    attempt = nani.word()["ai"]["tries"][0]
+    assert line()["native"] == written and (attempt["plain"], attempt["taught"], attempt["result"]) == (0, 1, "waiting")
+    nani.do(f"/tries/{attempt['id']}/verdict", yes=False)
+    assert (line()["native"], line()["words"][2]["text"], nani.word()["ai"]["state"]) == (said, "రోడ్డులో", "inserted")
+    # A word picked from the corrected line is the corrected one.
+    nani.do("/words", story_id=nani.client.get(nani.kid).json()["stories"][0]["id"], line=0, word="రోడ్డులో", at=2)
+    assert (nani.word()["heard_as"], nani.word()["line"]) == ("రోడ్డులో", said)
+    nani.do(f"/tries/{attempt['id']}/verdict", yes=True)  # if the family changes its answer, so does the caption
+    assert line()["native"] == written
+
+
+def test_the_list_cannot_make_words_out_of_noise(nani):
+    """With the list, Saaras wrote a taught word for two seconds of hiss."""
+    nani.teach()
+    heard, nani.ai.plain, nani.ai.taught = nani.ai.listen, "", "రోలులో."
+    nani.ai.listen = lambda wav, language, english=False, piece=0, terms=(): Heard.of("") if english else heard(wav, language, terms=terms)
+    record(nani.client, nani.elder, seconds=2)
+    story = finished(nani.client, nani.kid)
+    assert (story["status"], story["error"]) == ("failed", "No words could be heard in this recording.")
+    assert nani.word()["ai"]["tries"] == []
 
 
 def test_what_it_was_taught_from_is_never_a_test(nani):
@@ -293,7 +325,7 @@ def test_the_report_card_shows_what_really_happened(nani):
     assert (seen["plain"]["text"], seen["taught"]["text"], seen["sample"]) == (MISHEARD, STORY, False)
     assert (seen["plain"]["ms"], seen["taught"]["ms"]) == (700, 900)
     assert seen["plain"]["rupees"] == seen["taught"]["rupees"] == 0.033  # 4 seconds at 49 paise a minute
-    assert seen["taught"]["version"] == 2 and seen["taught"]["terms"] == ["రోలు", "రోట్లో"] and seen["consent_at"]
+    assert seen["taught"]["version"] == 1 and seen["taught"]["terms"] == ["రోలు", "రోట్లో"] and seen["consent_at"]
 
 
 def test_practice_mode_never_looks_like_a_result(client, family):  # noqa: F811
@@ -357,7 +389,7 @@ def test_the_same_word_taught_twice_stays_one_word(nani):
     nani.tell(EXPLAINED, prompt_id=nani.asked("word")["id"])
     nani.says("spelling", True)
     words = nani.client.get(nani.kid).json()["words"]
-    assert [w["word"] for w in words] == ["రోలు"] and nani.client.get(nani.kid).json()["list"]["version"] == 2
+    assert [w["word"] for w in words] == ["రోలు"] and nani.client.get(nani.kid).json()["list"]["version"] == 1
 
 
 def test_no_family_hears_from_another(nani, client, family):  # noqa: F811

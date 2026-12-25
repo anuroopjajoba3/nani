@@ -5,6 +5,7 @@ recording. These functions choose that list, look for the words in what comes ba
 """
 import re
 import unicodedata
+from difflib import SequenceMatcher
 from itertools import zip_longest
 
 MAX_TERMS, MAX_CHARS = 50, 64  # Sarvam's limits for one list
@@ -58,16 +59,51 @@ def heard(spellings, text, endings=True):
 def choose_terms(words):
     """The list to send. The same approved words always give the same list, in the same order.
 
-    Each word is a dict: id, spellings (the elder's approved ones, the word itself first) and known (how often it was
-    heard without the list). Words the AI knows least come first, then the newest.
+    Each word is a dict: id, spellings (the elder's approved ones, the word itself first), known (how often it was heard
+    without the list) and held (she is still being asked how it sounds in a sentence). A held word waits, because రోలు
+    alone made Saaras write రోలులో where she had said రోట్లో. Words the AI knows least come first, then the newest.
     """
-    waiting = sorted((w for w in words if w["known"] < KNOWN_AFTER), key=lambda w: (w["known"], -w["id"]))
+    waiting = sorted((w for w in words if w["known"] < KNOWN_AFTER and not w.get("held")), key=lambda w: (w["known"], -w["id"]))
     terms = {}
     for turn in zip_longest(*(w["spellings"] for w in waiting)):  # every word gets a place before any second form
         for spelling in filter(None, turn):
             if len(spelling) <= MAX_CHARS and key(spelling):
                 terms.setdefault(key(spelling), spelling)
     return list(terms.values())[:MAX_TERMS]
+
+
+# ---- Captions ----
+
+def beside(taught, plain):
+    """The words heard with the list. Each one that differs also carries what was heard there without it, as "alone"."""
+    a, b = ([key(w["text"]) for w in words] for words in (taught, plain))
+    words = [dict(w) for w in taught]
+    for op, first, last, start, stop in SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op != "equal":
+            other = [w["text"] for w in plain[start:stop]]
+            for i in range(first, last):  # one for one, or else all of it beside the first word
+                words[i]["alone"] = other[i - first] if last - first == len(other) else " ".join(other) if i == first else ""
+    return words
+
+
+def settled(captions, refused):
+    """Captions as the family should read them. refused holds the start and end of every taught word that she did not
+    say after all. There they go back to what was heard without the list."""
+    for line in captions:
+        words = line.get("words", [])
+        for start, end in refused:
+            at = [i for i, w in enumerate(words) if "alone" in w and w["start"] is not None
+                  and w["start"] > start - 0.02 and w["end"] < end + 0.02]
+            if at:
+                first, last = at[0], at[-1] + 1
+                while first and "alone" in words[first - 1]:  # words that changed together go back together
+                    first -= 1
+                while last < len(words) and "alone" in words[last]:
+                    last += 1
+                for w in words[first:last]:
+                    w["text"] = w["alone"]
+                line["native"] = " ".join(w["text"] for w in words if w["text"])
+    return captions
 
 
 # ---- Reading the evidence ----
