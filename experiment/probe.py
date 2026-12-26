@@ -101,6 +101,7 @@ TAUGHT = [
         ("জাঁতা হল দুটো গোল পাথর, একটার উপর আরেকটা।", "A janta is two round stones, one on top of the other."),
         ("উপরের পাথরটা ঘুরিয়ে ডাল ভাঙা হত।", "You turned the top stone to split the lentils."),
         ("দুপুরে পাড়ার বউরা গান গাইতে গাইতে ঘোরাত।", "In the afternoons the women of the neighbourhood turned it while singing.")]),
+    # This check first expected తిరగలిలో. That was our mistake, because the sentence it is given has no ending there.
     ("te-IN", "తిరగలి", "తిరగలి", "తిరగాలి", "మా నాయనమ్మ తిరగాలి కందులు విసిరేది.", [
         ("తిరగలి అంటే రెండు గుండ్రటి రాళ్ళు ఒకదాని మీద ఒకటి ఉంటాయి.", "A tiragali is two round stones, one on top of the other."),
         ("పైన రాయి తిప్పితే కందులు పప్పు అవుతాయి.", "When you turn the top stone, the lentils split."),
@@ -594,7 +595,10 @@ def main(argv=None, inner=None):
         for stage in Probe.STAGES:
             print(f"{stage:8} {getattr(Probe, stage).__doc__}")
         sys.exit(f"Spent so far: at most ₹{meter.spent:.2f} of ₹{args.budget:g}, with {GST - 1:.0%} GST. Add --go to send.")
-    Probe(metered(key, meter), meter, home).run(args.stages or Probe.STAGES)
+    try:
+        Probe(metered(key, meter), meter, home).run(args.stages or Probe.STAGES)
+    except OverLimit as e:
+        sys.exit(f"\n{e} What was found before that is saved. To allow more, add --budget with a higher number.")
 
 
 if __name__ == "__main__":

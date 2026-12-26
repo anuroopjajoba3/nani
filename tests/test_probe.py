@@ -92,6 +92,17 @@ def test_every_stage_runs_and_the_key_is_never_written_down(sarvam, monkeypatch,
     assert len(written) > 20 and not any(KEY.encode() in p.read_bytes() for p in written) and KEY not in capsys.readouterr().out
 
 
+def test_the_limit_is_five_rupees_unless_someone_types_another(sarvam):
+    pretend, asked = sarvam
+    for typed, limit in (([], "of ₹5,"), (["--budget", "7.5"], "of ₹7.5,")):
+        with pytest.raises(SystemExit) as told:
+            probe.main(typed, pretend)
+        assert limit in str(told.value)
+    with pytest.raises(SystemExit) as told:
+        probe.main(["--go", "--budget", "0.001", "speech"], pretend)
+    assert "Stopped before passing" in str(told.value) and not asked  # a tenth of a paisa buys nothing
+
+
 def test_the_meter_stops_before_the_limit_and_remembers_earlier_runs(tmp_path):
     sent = []
     pretend = httpx.MockTransport(lambda r: sent.append(r) or httpx.Response(200, json={"transcript": "మాట"}))
