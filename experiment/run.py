@@ -155,7 +155,7 @@ def seconds_of(data):
         with wave.open(io.BytesIO(data)) as w:
             return w.getnframes() / w.getframerate()
     except (wave.Error, EOFError) as e:
-        raise Problem("Only WAV files and WhatsApp voice notes can be used. PILOT.md shows how to convert others.") from e
+        raise Problem("Only WAV files and WhatsApp voice notes can be used. The recording page takes most others.") from e
 
 
 def sha(data):
@@ -182,7 +182,7 @@ class Test:
                 raise Problem(f"words.csv, row {w.number}: the roman column is for English letters.")
         self.sentences = read_table(self.folder / "sentences.csv") if recordings else []
         if recordings and not self.sentences:
-            raise Problem("sentences.csv is still empty. PILOT.md shows how to fill in the three tables.")
+            raise Problem(f"sentences.csv is still empty. Record on the page first: python -m experiment.record {name}")
         self.audio, self.seen = {}, set()
         for s in self.sentences:
             self.check_sentence(s)
