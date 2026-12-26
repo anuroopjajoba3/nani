@@ -35,11 +35,33 @@ The model is not trained or fine-tuned. With each recording, the app sends Saara
 | | |
 |---|---|
 | Works with sample data, and covered by tests | Consent, teaching, approval, practice, marking, the word list, report cards, call questions and deleting |
-| Tried with the real Sarvam APIs, in the version before this one | Captions, translation and speech, in all four languages |
-| Not tried with the real APIs yet | The word list, word times, suggested spellings, reading a meaning back, and call questions |
+| Tried with the real Sarvam APIs, with computer voices | The word list, word times, suggested spellings, written meanings and reading them back, call questions, captions and speech |
+| Not tried well enough | Call questions in Hindi, Tamil and Bengali. A mistake in our prompt spoiled the first ones, and they haven't been sent again since we fixed it |
 | Not done yet | Recording a real elder, testing whether the list helps, a public link, and ringing an ordinary phone. The Practice call button only plays such a call out in the browser |
 
 The Telugu, Hindi, Tamil and Bengali lines that the app speaks still need a fluent speaker to check them.
+
+## What the live check found
+
+On 25 December we sent Sarvam 207 requests in four languages, about ₹4.13 at its published prices before GST. Every voice was a computer's, so this shows how the APIs behave. It doesn't show how well they hear a grandmother.
+
+| We asked | What came back |
+|---|---|
+| Does a list of the family's words help? | Of 24 old and made-up words, 16 were written right without it, and 23 with it |
+| Does it write words that nobody said? | **Yes.** In 12 sentences with a common word that sounds like a family word, the list put the family word into 3. Without the list, into none. With the list, it even wrote రోలో for two seconds of hiss |
+| Can her word be cut out of her own recording? | 209 of 211 words were whole when cut at Sarvam's times, with a little air around them |
+| Does the chat model know how a misheard word is really written? | In 12 of 12, once we had fixed our prompt (6 of 12 before). Its form in the sentence was right in 8 |
+| Does it make up a meaning if she doesn't give one? | Not in the one case we tried |
+| How long does she wait? | Usually a third of a second for speech to text. The slowest took 2.2 seconds |
+
+It also changed the app:
+
+- **The caption goes back** to what the AI heard without the list as soon as the family says she didn't say the word.
+- **A word waits for its place on the list** until she has said how it sounds in a sentence. On its own, రోలు made Saaras write రోలులో where it had correctly heard రోట్లో.
+- **She hears exactly what her grandchild reads.** We had given the chat model her own sentences to make the meaning sound natural. It repeated those, and hid a mistake in the English that she should have heard.
+- **A spelling in English letters must sound like the word.** For the Tamil word muram, Sarvam answered "Method".
+
+Every question and answer is on the app's `/test` page and in [capabilities.json](experiment/results/capabilities.json).
 
 [The first demo video (77 seconds)](docs/hello-nani-demo.mp4) shows the version before the two students.
 
@@ -84,13 +106,13 @@ sqlite3 data/nani.db "UPDATE prompts SET done=1 WHERE kind IN ('try', 'spelling'
 Both use a computer voice, so nobody's recording is sent.
 
 ```
-.venv/bin/python -m experiment.probe --go    # what Sarvam does with a word list, ₹5 at most
+.venv/bin/python -m experiment.probe --go    # everything in the table above. It stops at ₹5 in all, however often you run it
 .venv/bin/python check_live.py te-IN         # the whole exchange in one language, a few rupees
 ```
 
 ## Test whether the list helps
 
-The rules are in [experiment/PROTOCOL.md](experiment/PROTOCOL.md). They were written before any recording for the test, and are frozen before the final one. The app shows the outcome at `/test`, which says so if the test hasn't been run.
+The rules are in [experiment/PROTOCOL.md](experiment/PROTOCOL.md), and [experiment/PILOT.md](experiment/PILOT.md) explains how to ask an elder and collect the recordings. The rules were written before any recording for the test, and are frozen before the final one. The app shows the outcome at `/test`, which says so if the test hasn't been run.
 
 ```
 .venv/bin/python -m experiment.run pilot --init                         # empty tables to fill in
@@ -117,7 +139,7 @@ Leave out `--go` to see the cost without sending anything.
 | Reading a meaning back to her | Chat, with translation if that fails | `sarvam-105b-conversations`, `mayura:v1` |
 | Finding unusual words, suggesting spellings, writing down her meaning, and the call question | Chat with a JSON schema | `sarvam-105b-conversations` |
 | Story title, topics and follow-up questions | Chat with a JSON schema | `sarvam-105b-conversations` |
-| Her words in English letters | Transliteration | |
+| Her words in English letters | Transliteration, checked against our own letter rules | |
 | Everything spoken aloud | Text to speech | `bulbul:v4-flash`, and `bulbul:v3` for the female Tamil voice |
 
 Recordings longer than 28 seconds are cut at natural pauses, because Sarvam takes at most 30 seconds per request.
@@ -128,6 +150,7 @@ Recordings longer than 28 seconds are cut at natural pauses, because Sarvam take
 - `store.py`: the database, and how each student's standing is worked out from what happened
 - `lexicon.py`: which spellings go on the list, when two spellings are the same word, and what a try shows
 - `sarvam.py`: every Sarvam call, and the stand-in for practice mode
+- `letters.py`: how a word sounds, letter by letter, in all four scripts
 - `languages.py`, `questions.py`, `guide.py`: voices, daily questions, and every line spoken to the elder
 - `audio.py`: reading, cutting and timing recordings
 - `static/`: the screens. `card.js` is the word card, `report.js` the report card, `evidence.js` the test's results

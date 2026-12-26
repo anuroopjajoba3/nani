@@ -1,4 +1,5 @@
-"""What Sarvam really does, checked live. Computer voices speak, so nobody's voice is sent, and a meter stops at ₹5.
+"""What Sarvam really does, checked live. Computer voices speak, so nobody's voice is sent, and a meter stops at ₹5
+in all, however often it is run.
 
     python -m experiment.probe               shows the stages and what has been spent, and sends nothing
     python -m experiment.probe --go          runs every stage
@@ -155,6 +156,10 @@ def hiss():
     """Two seconds of faint noise, always the same."""
     noise = random.Random(1)
     return write_wav(array.array("h", (int(noise.gauss(0, 60)) for _ in range(32000))))
+
+
+def offered(words):
+    return ", ".join(f"{w['word']} ({w['guess']})" for w in words)
 
 
 def grade(said, text, listed):
@@ -392,7 +397,7 @@ class Probe:
         """The chat model: spellings, meanings, and a question for the phone."""
         self.meter.reuse = True
         lines = [CASES["te-IN"][k] for k in ("one old word", "none of them")]
-        self.note("Which words does it think a grandchild won't know?", str(self.ai.find_words(lines, "te-IN")), " / ".join(lines))
+        self.note("Which words does it think a grandchild won't know?", offered(self.ai.find_words(lines, "te-IN")) or "None", " / ".join(lines))
         right, forms, english, talk = [], [], [], []
         for language, word, form, wrong, line, said in TAUGHT:
             captions = [{"native": n, "english": e} for n, e in said]
@@ -504,7 +509,7 @@ class Probe:
         asked = lambda kinds: next((q for q in client.get(elder).json()["prompts"] if q["kind"] in kinds), None)
         story = tell("one old word", CASES["te-IN"]["one old word"], asked(["daily"])["id"])
         found = until(lambda: client.get(kid).json()["words"], 12, needed=False)
-        self.note("Words the app offers to ask about", str([(w["word"], w["guess"]) for w in found]))
+        self.note("Words the app offers to ask about", offered(found) or "None")
         said = [w["text"] for w in story["captions"][0]["words"]]
         # Anu taps the third word, whether or not the app offered it.
         mine = client.post(f"{kid}/words", json={"story_id": story["id"], "line": 0, "word": said[2], "at": 2}).json()["id"]
@@ -575,6 +580,7 @@ def main(argv=None, inner=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("stages", nargs="*", help=", ".join(Probe.STAGES))
     parser.add_argument("--go", action="store_true", help="send the requests")
+    parser.add_argument("--budget", type=float, default=BUDGET, help="most rupees to spend, GST included, counting every run so far")
     args = parser.parse_args(argv)
     if unknown := set(args.stages) - set(Probe.STAGES):
         sys.exit(f"There is no stage called {', '.join(sorted(unknown))}.")
@@ -583,11 +589,11 @@ def main(argv=None, inner=None):
     if not key:
         sys.exit("No SARVAM_API_KEY found. Add it to .env first.")
     home = folder("probe")
-    meter = Meter(home / "calls.jsonl", BUDGET, inner)
+    meter = Meter(home / "calls.jsonl", args.budget, inner)
     if not args.go:
         for stage in Probe.STAGES:
             print(f"{stage:8} {getattr(Probe, stage).__doc__}")
-        sys.exit(f"Spent so far: at most ₹{meter.spent:.2f} of ₹{BUDGET:.0f}, with {GST - 1:.0%} GST. Add --go to send.")
+        sys.exit(f"Spent so far: at most ₹{meter.spent:.2f} of ₹{args.budget:g}, with {GST - 1:.0%} GST. Add --go to send.")
     Probe(metered(key, meter), meter, home).run(args.stages or Probe.STAGES)
 
 
