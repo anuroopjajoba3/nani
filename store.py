@@ -81,7 +81,11 @@ ADDED = {
     "families": {"elder_gender": "TEXT NOT NULL DEFAULT 'Female'", "consent_at": "TEXT",
                  "sample": "INTEGER NOT NULL DEFAULT 0"},  # 1 for a visitor's copy of the sample family
     "stories": {"claimed_at": "TEXT"},  # when the work on its captions last began
-    "prompts": {"about": "INTEGER"},  # the word, spelling or try that the question is about
+    "prompts": {
+        "about": "INTEGER",  # the word, spelling or try that the question is about
+        # Her yes or no to it. On a call, answer_heard is what she said, and the grandchild confirmed that it was her.
+        "answer": "TEXT", "answer_how": "TEXT", "answer_heard": "TEXT", "answered_at": "TEXT",  # how: 'button' or 'call'
+    },
     "words": {
         "heard_as": "TEXT", "clip_start": "REAL", "clip_end": "REAL",  # what the AI first wrote, and where she says it
         "roman": "TEXT", "meaning_native": "TEXT", "meaning_ok_at": "TEXT",
@@ -166,6 +170,9 @@ def read_words(con, family_id):
     spellings, tries = by_word(con, "spellings", family_id), by_word(con, "tries", family_id)
     waiting = {(p["kind"], p["about"]) for p in con.execute(
         "SELECT kind, about FROM prompts WHERE family_id=? AND done=0", (family_id,))}
+    # What she said to a question on a call, as it was written down.
+    on_call = {(p["kind"], p["about"]): p["answer_heard"] for p in con.execute(
+        "SELECT kind, about, answer_heard FROM prompts WHERE family_id=? AND answer_how='call' ORDER BY id", (family_id,))}
     words = []
     for row in con.execute("SELECT * FROM words WHERE family_id=? AND status!='dismissed' ORDER BY id DESC", (family_id,)):
         word = {k: row[k] for k in row.keys() if k != "family_id"}
@@ -181,7 +188,9 @@ def read_words(con, family_id):
             # What the AI made of it in the recording it was taught from. This is never counted as a test.
             "first_right": lexicon.heard(yes, row["heard_as"] or row["line"]) if yes else None,
             "checking_meaning": ("meaning", row["id"]) in waiting, "asked_to_use": ("use", row["id"]) in waiting,
-            "spellings": [{k: s[k] for k in ("id", "text", "kind", "source", "verdict", "verdict_at")} for s in ways],
+            "spellings": [{k: s[k] for k in ("id", "text", "kind", "source", "verdict", "verdict_at")} | {
+                "on_call": on_call.get(("spelling" if s["kind"] == "word" else "form", s["id"]))} for s in ways],
+            "meaning_on_call": on_call.get(("meaning", row["id"])),
             "grandchild": {"state": lexicon.grandchild_state(said),
                            "tries": [{k: t[k] for k in ("id", "sent_at", "verdict", "verdict_at", "created")} for t in said]},
             "ai": {"state": lexicon.ai_state(results), "known": lexicon.known(results),

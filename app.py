@@ -731,36 +731,46 @@ def finish_prompt(token: str, prompt_id: int):
 
 @app.post("/api/f/{token}/prompts/{prompt_id}/answer")
 def answer_prompt(token: str, prompt_id: int, answer: YesNo):
-    """The elder's yes or no. No spelling, meaning or pronunciation is approved in any other way."""
+    """The elder's yes or no, with the green or the yellow button on their own page."""
     family = family_for(token, "elder")
+    approved = record_answer(family, prompt_id, answer.yes, "button")
+    return {"prompts": elder_prompts(family), "approved": approved}
+
+
+def record_answer(family, prompt_id, yes, how, heard=None):
+    """No spelling, meaning or pronunciation is approved in any other way than this. Gives back the word that was approved.
+
+    how is "button", or "call" if she said it on the phone. Then heard is what she said, and the grandchild has
+    confirmed that it was her. See live.py.
+    """
     approved = None
     with db() as con:
         # Claimed first, so two taps cannot answer twice.
-        if not con.execute("UPDATE prompts SET done=1 WHERE id=? AND family_id=? AND done=0 AND kind IN "
-                           "('spelling','form','meaning','try')", (prompt_id, family["id"])).rowcount:
+        if not con.execute("UPDATE prompts SET done=1, answer=?, answer_how=?, answer_heard=?, answered_at=? "
+                           "WHERE id=? AND family_id=? AND done=0 AND kind IN ('spelling','form','meaning','try')",
+                           ("yes" if yes else "no", how, heard, now(), prompt_id, family["id"])).rowcount:
             raise HTTPException(409, "That question was already answered.")
         kind, about = con.execute("SELECT kind, about FROM prompts WHERE id=?", (prompt_id,)).fetchone()
         if kind == "try":
             con.execute("UPDATE tries SET verdict=?, verdict_by='elder', verdict_at=? WHERE id=?",
-                        ("yes" if answer.yes else "again", now(), about))
-        elif kind == "meaning" and answer.yes:
+                        ("yes" if yes else "again", now(), about))
+        elif kind == "meaning" and yes:
             con.execute("UPDATE words SET meaning_ok_at=? WHERE id=?", (now(), about))
         elif kind == "meaning":  # what she turned down is not kept, and the family can ask her again
             con.execute("UPDATE words SET status='found', meaning=NULL, meaning_native=NULL WHERE id=?", (about,))
         else:
-            con.execute("UPDATE spellings SET verdict=?, verdict_at=? WHERE id=?",
-                        ("yes" if answer.yes else "no", now(), about))
+            con.execute("UPDATE spellings SET verdict=?, verdict_at=? WHERE id=?", ("yes" if yes else "no", now(), about))
             spelling = con.execute("SELECT * FROM spellings WHERE id=?", (about,)).fetchone()
-            if kind == "spelling" and answer.yes:
+            if kind == "spelling" and yes:
                 approved = approve(con, family, spelling)
             elif kind == "spelling":
                 ask_next(con, spelling["word_id"])
             else:
-                ask_form(con, spelling["word_id"], found=answer.yes)
+                ask_form(con, spelling["word_id"], found=yes)
             store.current_list(con, family["id"], now())
     if approved:
         later(finish_once, approved)
-    return {"prompts": elder_prompts(family), "approved": approved}
+    return approved
 
 
 HELD_FOR_WORD = """SELECT p.id, p.kind, s.text FROM prompts p LEFT JOIN spellings s ON p.kind!='meaning' AND s.id = p.about

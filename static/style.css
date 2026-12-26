@@ -319,12 +319,25 @@ tbody th { font-weight: 600; }
 .phonecall .stage .bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding-bottom: .75rem; border-bottom: 1px solid var(--rule); }
 .phonecall .stage .status { font-weight: 600; }
 .speaking .phonecall .stage .status { color: var(--red); }
-.phonecall .talk { height: min(66vh, 42rem); overflow-y: auto; padding: 1rem 0; display: flex; flex-direction: column; gap: 1.1rem; }
+.phonecall .talk { height: clamp(15rem, 100dvh - 25rem, 42rem); overflow-y: auto; padding: 1rem 0; display: flex; flex-direction: column; gap: 1.1rem; }
 .phonecall .line { max-width: 85%; padding: 0; margin: 0; }
 .phonecall .line b { color: var(--soft); font-size: .9rem; }
-.phonecall .line .english { font-size: 1.5rem; line-height: 1.3; font-weight: 600; }
+.phonecall .line .english { font-size: 1.5rem; line-height: 1.3; font-weight: 600; text-decoration: none; }
 .phonecall .line .native { color: var(--soft); }
 .phonecall .line.kid { align-self: flex-end; text-align: right; }
+.phonecall .line.unclear { background: var(--paper); padding: .8rem 1rem; border-radius: 4px; }
+.phonecall .line.unclear .english { font-size: 1.1rem; font-weight: 400; }
+.phonecall .who, .phonecall .whose { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .8rem; }
+.phonecall .line.kid .who { flex-direction: row-reverse; }
+.phonecall .whose .link { font-size: .9rem; color: var(--soft); min-height: 32px; }
+.phonecall .line.unclear .who { margin-bottom: .5rem; }
+/* Whose turn it is must always be in sight, on a small screen too. */
+.phonecall .turns { position: sticky; bottom: 0; background: var(--sheet); border-top: 1px solid var(--rule); padding: 1rem 0 .5rem; display: grid; gap: .5rem; justify-items: center; }
+.phonecall .turns > div { display: grid; grid-template-columns: 1fr 1fr; width: 100%; border: 2px solid var(--blue); border-radius: 6px; overflow: hidden; }
+.phonecall .turns button { min-height: 60px; display: inline-flex; align-items: center; justify-content: center; gap: .6rem; font-size: 1.15rem; font-weight: 600; color: var(--blue); }
+.phonecall .turns button svg { width: 1.4rem; height: 1.4rem; fill: currentColor; }
+.phonecall .turns button[aria-pressed=true] { background: var(--blue); color: #fff; }
+.phonecall .turns button:focus-visible { outline: 3px solid var(--yellow); outline-offset: -5px; }
 .phonecall .line.kid .english { font-size: 1.1rem; font-weight: 400; }
 .phonecall .known p { margin-top: .4rem; padding-left: .6rem; border-left: 3px solid var(--red); text-align: left; }
 .phonecall .known b { color: var(--ink); font-size: 1.1rem; }
@@ -334,6 +347,6 @@ tbody th { font-weight: 600; }
 .phonecall aside > div { display: grid; gap: .8rem; }
 .phonecall .found { background: var(--paper); padding: 1rem; border-radius: 4px; display: grid; gap: .6rem; justify-items: start; }
 .phonecall .found h3 { font-size: 1.8rem; }
-@media (max-width: 860px) { .phonecall:has(aside) { grid-template-columns: minmax(0, 1fr); } .phonecall .talk { height: 50vh; } }
+@media (max-width: 860px) { .phonecall:has(aside) { grid-template-columns: minmax(0, 1fr); } .phonecall .talk { height: 45vh; } }
 .phonecall .danger { display: inline-flex; align-items: center; gap: .5rem; }
 .phonecall .stage + .stage { margin-top: 0; }

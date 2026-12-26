@@ -15,6 +15,7 @@ from sarvamai.types import RealtimeAudioInput, RealtimeEnd
 
 import letters
 import lexicon
+from answers import YES, yes_or_no
 from languages import LANGUAGES, SPEECH
 
 ROOT = Path(__file__).parent
@@ -99,6 +100,13 @@ class Ear:
 
     async def send(self, pcm: bytes):
         await self.socket.send_realtime_audio_input(RealtimeAudioInput(audio=base64.b64encode(pcm).decode()))
+
+    async def pause(self, silence: bytes):
+        """Sarvam ends a sentence after 0.7 seconds of silence, so this keeps two people's words apart."""
+        await self.send(silence)
+
+    async def turn(self, who, asked=False):
+        """Sarvam is not told who is talking. Only the stand-in for practice mode needs to know."""
 
     async def end(self):
         await self.socket.send_realtime_end(RealtimeEnd())
@@ -428,19 +436,35 @@ class Sarvam:
 
 
 class PracticeEar:
-    """Hears a sample sentence every three seconds, whatever is said."""
+    """Hears a sample sentence every three seconds, whatever is said: one of the grandchild's or of hers, as the turn is.
+    To a yes or no question she says yes, and then waits a while."""
 
-    def __init__(self, sentences):
-        self.sentences, self.heard, self.said = sentences, 0, asyncio.Queue()
+    def __init__(self, kid, elder, yes):
+        self.sentences, self.yes = {"kid": kid, "elder": elder}, yes
+        self.who, self.asked, self.count = "kid", False, {"kid": 0, "elder": 0}
+        self.at = self.since = 0  # seconds: heard so far, and where the next sentence begins
+        self.said = asyncio.Queue()
 
     async def send(self, pcm):
-        before, self.heard = self.heard, self.heard + len(pcm) / 32000
-        for n in range(int(before // 3), int(self.heard // 3)):
-            text = self.sentences[n % len(self.sentences)]
+        self.at += len(pcm) / 32000
+        while self.at - self.since >= 3:
+            n, sentences = self.count[self.who], self.sentences[self.who]
+            text, start = sentences[n % len(sentences)], self.since
+            if self.asked:
+                text, self.asked, self.since = self.yes, False, self.since + 12
+            else:
+                self.count[self.who] = n + 1
             words = text.split()
-            await self.said.put({"final": True, "text": text, "start": n * 3, "end": n * 3 + 2.8, "words": [
-                {"text": w, "start": n * 3 + 2.8 * i / len(words), "end": n * 3 + 2.8 * (i + 1) / len(words)}
+            await self.said.put({"final": True, "text": text, "start": start, "end": start + 2.8, "words": [
+                {"text": w, "start": start + 2.8 * i / len(words), "end": start + 2.8 * (i + 1) / len(words)}
                 for i, w in enumerate(words)]})
+            self.since += 3
+
+    async def pause(self, silence):
+        self.at += len(silence) / 32000
+
+    async def turn(self, who, asked=False):
+        self.who, self.asked, self.since = who, asked, self.at
 
     async def end(self):
         await self.said.put(None)
@@ -490,11 +514,11 @@ class Practice:
 
     def to_english(self, text, family, words=()):
         lines = self.STORY[family["language"]]
-        return self.ENGLISH[lines.index(text)] if text in lines else "A sample sentence."
+        return self.ENGLISH[lines.index(text)] if text in lines else "Yes." if yes_or_no(text, family["language"]) else "A sample sentence."
 
     @asynccontextmanager
     async def live(self, language, terms=()):
-        yield PracticeEar([*self.STORY[language][:2], self.STORY["en-IN"][0], self.STORY[language][2]])
+        yield PracticeEar(self.STORY["en-IN"], self.STORY[language], YES[language].split(",")[0])
 
     def speak(self, text, language, voice):
         from audio import tone

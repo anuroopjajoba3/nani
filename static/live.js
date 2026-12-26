@@ -1,5 +1,6 @@
 // The call screen. The elder is on an ordinary phone, on speaker, beside this computer. They only pick up and talk.
 // This page listens, shows what they say in English, and says the grandchild's words aloud in the elder's language.
+// One microphone hears both of them, so they take turns, and the switch under the talk says whose turn it is.
 import { api, app, base, finish, h, icon, notice, post, practiceBar, sampleBar, token } from "./common.js";
 
 const PIECE = 1600; // samples sent at a time, a tenth of a second
@@ -8,8 +9,9 @@ export async function live() {
   const state = await api(base);
   const elder = state.elder_name, language = state.language_name;
   document.title = `Call ${elder}`;
-  let mic = null, socket = null, on = false, asked = null;
-  const waiting = new Set(); // words whose explanation is being written down
+  let mic = null, socket = null, on = false, asked = null, turn = "kid";
+  const waiting = new Set(); // words that are being explained
+  const replies = new Map(); // what the elder answered to each question, until it is settled
 
   const talk = h("div", { class: "talk", role: "log", "aria-live": "polite" });
   const hint = h("p", { class: "hint" });
@@ -26,28 +28,65 @@ export async function live() {
   const voice = new Audio();
   const queue = [];
   let speaking = false;
-  async function speak(urls) {
-    queue.push(...urls);
+  // question is the number of a question for the elder. They can answer it only once all of it has been played.
+  async function speak(urls, question) {
+    queue.push({ urls, question });
     if (speaking) return;
     speaking = true;
     document.body.classList.add("speaking");
-    say(`Speaking ${language} to ${elder}…`);
+    drawTurn();
+    let heard;
     while (queue.length) {
-      const url = queue.shift();
-      try {
-        voice.src = url;
-        await voice.play();
-        await new Promise((done) => { voice.onended = voice.onerror = voice.onpause = done; });
-      } catch (error) { console.warn("Could not play", error); }
-      if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+      const next = queue.shift();
+      let whole = true;
+      for (const url of next.urls) {
+        try {
+          voice.src = url;
+          await voice.play();
+          await new Promise((done) => { voice.onended = voice.onerror = voice.onpause = done; });
+          whole &&= voice.ended;
+        } catch (error) { console.warn("Could not play", error); whole = false; }
+        if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+      }
+      if (next.question) heard = whole ? next.question : null;
+      if (next.question && !whole && on) notice("The question could not be played. Ask again.");
     }
     await new Promise((r) => setTimeout(r, 250)); // the room rings a little after the voice stops
     speaking = false;
     document.body.classList.remove("speaking");
-    if (on) say("Listening. Just talk.");
+    if (on) take("elder", heard); // whatever was said aloud was for the elder, so now they answer
   }
   const say = (text) => { status.textContent = text; };
   const blob = (data) => URL.createObjectURL(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: "audio/wav" }));
+
+  // ---- Whose turn it is ----
+
+  const side = (who, name, text) => h("button", { onclick: () => take(who) }, icon(name), text);
+  const sides = { kid: side("kid", "mic", "You talk"), elder: side("elder", "phone", `${elder} talks`) };
+  const turns = h("div", { class: "turns" }, h("div", { role: "group", "aria-label": "Whose turn it is" }, sides.kid, sides.elder),
+    h("p", { class: "hint" }, "The space bar switches too."));
+
+  function take(who, played) {
+    if (speaking) return;
+    turn = who;
+    tell(played ? { turn, played } : { turn });
+    drawTurn();
+  }
+  function drawTurn() {
+    for (const [who, button] of Object.entries(sides)) {
+      button.setAttribute("aria-pressed", !speaking && who === turn);
+      button.disabled = speaking;
+    }
+    say(speaking ? `Speaking ${language} to ${elder}…` : turn === "kid" ? "Your turn. Speak English, then stop for a moment."
+      : `${elder}'s turn. What ${elder} says comes up in English.`);
+  }
+  addEventListener("keydown", (e) => {
+    if (!on || e.code !== "Space" || e.repeat || document.activeElement !== document.body) return;
+    e.preventDefault();
+    take(turn === "kid" ? "elder" : "kid");
+  });
+  // A button that was clicked would keep the space bar for itself.
+  addEventListener("click", (e) => { if (e.detail) e.target.closest?.("button")?.blur(); });
 
   // ---- Before the call ----
 
@@ -122,7 +161,11 @@ export async function live() {
       let ended = false;
       me.onmessage = ({ data }) => {
         const m = JSON.parse(data);
-        if (m.type === "ready") { me.heard = true; ready(me); }
+        if (m.type === "ready") {
+          me.heard = true;
+          me.send(JSON.stringify({ turn }));
+          ready(me);
+        }
         if (m.type === "ended") ended = true;
         if (m.type === "stopped") { ended = true; notice(m.text); failed(new Error(m.text)); if (socket === me) after(); }
         receive(m, number);
@@ -160,26 +203,41 @@ export async function live() {
     }
     try { socket = await connect(); } catch (error) { mic.close(); button.disabled = false; return notice(error.message); }
     on = true;
-    hint.textContent = `Say hello. Speak English, and pause after a sentence. When ${elder} talks, the English comes up here.`;
+    hint.textContent = `Say hello in English, then stop for a moment. ${elder} hears it in ${language}, and then it is ${elder}'s turn. Press the space bar when you want to talk again.`;
     talk.replaceChildren(hint);
     main.replaceChildren(
       h("section", { class: "stage" }, h("div", { class: "bar" }, status,
-        h("button", { class: "danger", onclick: hangUp }, icon("phone"), "End")), talk),
+        h("button", { class: "danger", onclick: hangUp }, icon("phone"), "End")), talk, turns),
       h("aside", {}, h("h2", {}, `Old words ${elder} just used`), words, checks));
     words.replaceChildren(h("p", { class: "hint" }, "They appear here as they come up, and you can ask at once."));
-    say("Listening. Just talk.");
+    drawTurn();
   }
 
-  function bubble(key, who, text) {
+  // One sentence. If the server can't tell from the turns who said it, the grandchild is asked, and can always correct it.
+  function bubble(key, m, number) {
     let line = lines.get(key);
     if (!line) {
-      line = { native: h("p", { class: "native" }), english: h("p", { class: "english" }), known: h("div", { class: "known" }) };
-      line.box = h("div", { class: `line ${who}` }, h("b", {}, who === "elder" ? elder : "You"), line.english, line.native, line.known);
+      line = { name: h("b", {}), native: h("p", { class: "native" }), english: h("p", { class: "english" }), known: h("div", { class: "known" }), whose: h("div", { class: "whose" }) };
+      line.box = h("div", {}, h("div", { class: "who" }, line.name, line.whose), line.english, line.native, line.known);
       lines.set(key, line);
       hint.remove();
       talk.append(line.box);
     }
-    (who === "elder" ? line.native : line.english).textContent = text;
+    line.who = m.who;
+    line.box.className = `line ${m.who ?? "unclear"}`;
+    line.name.textContent = { elder, kid: "You" }[m.who] ?? "Who said this?";
+    const foreign = /[\u0900-\u0d7f]/.test(m.text), hers = m.who === "elder" || !m.who && foreign;
+    line.native.textContent = hers ? m.text : "";
+    line.english.textContent = hers ? (m.who ? "…" : "") : m.text;
+    const correct = (who, text, cls) => h("button", { class: cls, onclick: () => {
+      if (number !== connection) return notice("That part of the call is already saved.");
+      line.whose.replaceChildren();
+      if (who === "kid") for (const card of words.querySelectorAll(`[data-line="${key}"]`)) card.remove();
+      tell({ whose: m.id, who });
+    } }, text);
+    line.whose.replaceChildren(...(m.who === "elder" ? [correct("kid", `Not ${elder}`, "link")]
+      : m.who === "kid" ? [correct("elder", `That was ${elder}`, "link")]
+      : [correct("kid", "That was me", "secondary"), correct("elder", `That was ${elder}`, "secondary")]));
     talk.scrollTop = talk.scrollHeight;
     return line;
   }
@@ -195,9 +253,7 @@ export async function live() {
       talk.scrollTop = talk.scrollHeight;
     } else if (m.type === "line") {
       partial?.remove();
-      const line = bubble(key, m.who, m.text);
-      line.who = m.who;
-      if (m.who === "elder") line.english.textContent = "…";
+      bubble(key, m, number);
     } else if (m.type === "translated") {
       const line = lines.get(key);
       if (!line) return;
@@ -205,20 +261,36 @@ export async function live() {
       line.known.replaceChildren(...(m.known ?? []).map((w) => h("p", {}, h("b", { lang: state.language }, w.word), ` ${w.meaning ?? ""}`)));
       if (m.about && asked?.word === m.about) answered(m.text);
       talk.scrollTop = talk.scrollHeight;
-    } else if (m.type === "voice") speak(m.clips.map(blob));
-    else if (m.type === "word") oldWord(m, number);
+    } else if (m.type === "voice") speak(m.clips.map(blob), m.question);
+    else if (m.type === "word") oldWord(m, number, key);
     else if (m.type === "checks") drawChecks(m.checks);
-    else if (m.type === "answer") {
-      lines.get(key)?.box.append(h("p", { class: "verdict" }, m.yes ? `Counted as yes` : `Counted as no`));
+    else if (m.type === "heard" || m.type === "unsure") {
+      replies.set(m.check, m);
+      drawChecks();
+    } else if (m.type === "answer") {
+      replies.delete(m.check);
+      lines.get(key)?.box.append(h("p", { class: "verdict" }, m.yes ? `Counted as ${elder}'s yes` : `Counted as ${elder}'s no`));
+      talk.scrollTop = talk.scrollHeight;
       if (m.approved) finish("words", m.approved);
-    } else if (m.type === "saved") m.stories.forEach((id) => finish("stories", id).then(askChecks));
+    } else if (m.type === "saved") {
+      m.stories.forEach((id) => finish("stories", id).then(askChecks));
+      lookForChecks();
+    }
     else if (m.type === "problem") notice(m.text);
     else if (m.type === "next" && on) swap();
   }
   const tell = (order) => { if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(order)); };
   const askChecks = () => tell({ checks: true });
 
-  function oldWord(m, number) {
+  // Her explanation has to be written down and read by Sarvam first, so the questions about it come a little later.
+  let looking = 0;
+  function lookForChecks() {
+    clearInterval(looking);
+    let left = 30;
+    looking = setInterval(() => { if (on && left--) askChecks(); else clearInterval(looking); }, 3000);
+  }
+
+  function oldWord(m, number, key) {
     if (words.querySelector(".hint")) words.replaceChildren();
     const note = h("p", {}, `The AI's guess: ${m.guess}`);
     const button = h("button", { class: "primary", onclick: () => {
@@ -228,7 +300,7 @@ export async function live() {
       note.textContent = `Asking ${elder}… The next thing ${elder} says is kept as the meaning.`;
       tell({ ask: m.word });
     } }, `Ask ${elder} what it means`);
-    const card = h("div", { class: "found" }, h("h3", { lang: state.language }, m.word), note, button);
+    const card = h("div", { class: "found", "data-line": key }, h("h3", { lang: state.language }, m.word), note, button);
     words.prepend(card);
   }
   function answered(text) {
@@ -237,17 +309,43 @@ export async function live() {
     card.said = [card.said, text].filter(Boolean).join(" ");
     if (waiting.has(word)) return;
     waiting.add(word);
-    const save = h("button", { class: "primary", onclick: () => { save.replaceWith(h("p", {}, "Writing it down…")); asked = null; tell({ answered: true }); } }, "That's the meaning, keep it");
+    const save = h("button", { class: "primary", onclick: () => { save.replaceWith(h("p", { class: "writing" }, "Writing it down…")); asked = null; tell({ answered: true }); } }, "That's the meaning, keep it");
     card.querySelector("button").replaceWith(save);
   }
 
-  // What the elder has to confirm is read aloud too, and a spoken yes or no is enough.
+  // What the elder has to confirm is read aloud too, and they answer by saying yes or no. This page can't know whose voice
+  // it heard, so the grandchild, who was there, says whether that was the elder's own answer. Nothing is saved before that.
   const ABOUT = { spelling: "Is this the word?", form: "Is it also said like this?", meaning: "Is this what it means?", try: "Did you say it right?" };
+  let shown = [];
   function drawChecks(list) {
-    checks.replaceChildren(...(list.length ? [h("h2", {}, `Check with ${elder}`), ...list.map((c) => {
-      const button = h("button", { class: "secondary", onclick: () => { button.disabled = true; setTimeout(() => { button.disabled = false; }, 8000); tell({ check: c.id }); } }, icon("play"), `Ask ${elder}`);
-      return h("div", { class: "found" }, h("p", {}, h("b", {}, ABOUT[c.kind])), h("p", {}, c.english), button);
-    }), h("p", { class: "hint" }, `${elder} hears it and just says yes or no.`)] : []));
+    if (list && JSON.stringify(list) === JSON.stringify(shown)) return;
+    if (list?.length) {
+      clearInterval(looking);
+      words.querySelectorAll(".writing").forEach((p) => { p.textContent = "Written down."; });
+    }
+    list = shown = list ?? shown;
+    checks.replaceChildren(...(list.length ? [h("h2", {}, `Check with ${elder}`),
+      ...list.map((c) => h("div", { class: "found" }, h("p", {}, h("b", {}, ABOUT[c.kind])), h("p", {}, c.english), reply(c))),
+      h("p", { class: "hint" }, `${elder} hears it and says yes or no.`)] : []));
+  }
+  function reply(c) {
+    const m = replies.get(c.id), said = m && h("b", { lang: state.language }, m.text);
+    if (m?.type === "heard") {
+      const settle = (hers) => () => { replies.delete(c.id); drawChecks(); tell({ confirm: c.id, yes: m.yes, hers }); };
+      return [h("p", {}, "Heard: ", said, m.yes ? " That is a yes." : " That is a no."), h("p", {}, `Was that ${elder}'s own answer?`),
+        h("div", { class: "actions" }, h("button", { class: "primary", onclick: settle(true) }, `Yes, ${elder} said it`),
+          h("button", { class: "secondary", onclick: settle(false) }, "No"))];
+    }
+    const button = h("button", { class: "secondary", onclick: () => {
+      replies.delete(c.id);
+      button.disabled = true;
+      setTimeout(() => { button.disabled = false; }, 8000);
+      tell({ check: c.id });
+    } }, icon("play"), m ? "Ask again" : `Ask ${elder}`);
+    return [m && h("p", {}, { unclear: ["Heard: ", said, " That isn't a clear yes or no, so it doesn't count."],
+      late: ["Heard: ", said, " That came long after the question, so it doesn't count."],
+      more: ["Then heard: ", said, " So the answer isn't clear any more, and doesn't count."],
+      whose: `That wasn't ${elder}, so it doesn't count.` }[m.why]), button];
   }
 
   function hangUp() {
