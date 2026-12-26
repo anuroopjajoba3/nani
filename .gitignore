@@ -3,3 +3,9 @@
 __pycache__/
 .pytest_cache/
 data/
+# Voices, transcripts and databases are private, wherever they end up
+*.wav
+*.ogg
+*.opus
+*.jsonl
+*.db

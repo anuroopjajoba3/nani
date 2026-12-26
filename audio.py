@@ -6,6 +6,8 @@ import re
 import sys
 import wave
 
+import lexicon
+
 RATE = 16000
 MAX_SECONDS = 180
 MIN_SECONDS = 0.6
@@ -117,6 +119,33 @@ def caption_lines(start, end, native, english):
         lines.append({"start": round(start, 2), "end": round(stop, 2), "native": n, "english": e})
         start, total = stop, max(1, total - len(n))
     return lines
+
+
+def time_words(lines, words, offset=0.0):
+    """Give each caption line its own words and their real times, from Sarvam's word times for the whole piece.
+
+    A line that cannot be matched keeps its estimated time, and its words have none.
+    """
+    waiting = list(words)
+    for line in lines:
+        target, mine = lexicon.key(line["native"]), []
+        while waiting and len(lexicon.key("".join(w["text"] for w in mine))) < len(target):
+            mine.append(waiting.pop(0))
+        if lexicon.key("".join(w["text"] for w in mine)) != target:
+            waiting, mine = [], [{"text": t, "start": None, "end": None} for t in line["native"].split()]
+        line["words"] = [{**w, **{k: None if w[k] is None else round(w[k] + offset, 2) for k in ("start", "end")}} for w in mine]
+    for before, line in zip([None, *lines], lines):  # a line runs until the next one starts
+        if line["words"] and line["words"][0]["start"] is not None:
+            start = max(line["words"][0]["start"] - 0.1, before["start"] if before else offset)
+            line["start"] = round(start, 2)
+            if before:
+                before["end"] = line["start"]
+    return lines
+
+
+def cut(samples, start, end, around=0.2) -> bytes:
+    """A moment of a recording, with a little air on both sides so that no sound is clipped."""
+    return write_wav(samples[max(0, int((start - around) * RATE)):int((end + around) * RATE)])
 
 
 def tone(seconds=1.2) -> bytes:

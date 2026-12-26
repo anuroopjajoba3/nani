@@ -147,6 +147,54 @@ QUESTIONS = [
     },
 ]
 
+# Questions that ask for the family's own words. Every other day until they run out, because these are the words
+# speech recognition is least likely to know.
+WORD_HUNT = [
+    {
+        "en": "What names did your family have for each other at home?",
+        "te-IN": "మీ ఇంట్లో ఒకరినొకరు ఏ ముద్దు పేర్లతో పిలుచుకునేవారు?",
+        "hi-IN": "आपके घर में सब एक-दूसरे को किन प्यार के नामों से बुलाते थे?",
+        "ta-IN": "உங்க வீட்டுல ஒருத்தரை ஒருத்தர் என்ன செல்லப் பேரு சொல்லிக் கூப்பிடுவாங்க?",
+        "bn-IN": "আপনাদের বাড়িতে কে কাকে কোন ডাকনামে ডাকত?",
+    },
+    {
+        "en": "What were the pots and tools in your mother's kitchen called?",
+        "te-IN": "మీ అమ్మగారి వంటింట్లో గిన్నెలకీ, సామాన్లకీ ఏమేం పేర్లు ఉండేవి?",
+        "hi-IN": "आपकी माँ की रसोई के बर्तनों और औज़ारों को क्या-क्या कहते थे?",
+        "ta-IN": "உங்க அம்மா சமையலறையில இருந்த பாத்திரம், சாமானுக்கெல்லாம் என்னென்ன பேரு?",
+        "bn-IN": "আপনার মায়ের রান্নাঘরের বাসনপত্র আর সরঞ্জামগুলোকে কী কী বলা হত?",
+    },
+    {
+        "en": "What did you call me when I was small?",
+        "te-IN": "నా చిన్నప్పుడు నన్ను ఏమని పిలిచేవారు?",
+        "hi-IN": "मेरे बचपन में घर में मुझे किस नाम से बुलाते थे?",
+        "ta-IN": "நான் சின்னப் பிள்ளையா இருந்தப்போ என்னை என்ன சொல்லிக் கூப்பிடுவீங்க?",
+        "bn-IN": "আমি যখন ছোট ছিলাম, আমাকে কী বলে ডাকতেন?",
+    },
+    {
+        "en": "What do people say in your village that people in the city don't?",
+        "te-IN": "మీ ఊళ్ళో అనే మాటల్లో, పట్నంలో వినపడని మాటలు ఏవి?",
+        "hi-IN": "आपके गाँव में कौन-से शब्द बोले जाते हैं, जो शहर में सुनाई नहीं देते?",
+        "ta-IN": "உங்க ஊருல பேசுற எந்த வார்த்தையெல்லாம் பட்டணத்துல கேக்க முடியாது?",
+        "bn-IN": "আপনার গ্রামে এমন কোন কথা বলা হয়, যা শহরে শোনা যায় না?",
+    },
+    {
+        "en": "Which word do only we use at home?",
+        "te-IN": "మన ఇంట్లో మాత్రమే వాడే మాట ఏమైనా ఉందా?",
+        "hi-IN": "ऐसा कौन-सा शब्द है, जो सिर्फ़ हमारे घर में बोला जाता है?",
+        "ta-IN": "நம்ம வீட்டுல மட்டும் சொல்ற வார்த்தை ஏதாவது இருக்கா?",
+        "bn-IN": "এমন কোন কথা আছে, যা শুধু আমাদের বাড়িতেই বলা হয়?",
+    },
+    {
+        "en": "Which word from your childhood does nobody say any more?",
+        "te-IN": "మీ చిన్నప్పుడు వాడిన మాటల్లో, ఇప్పుడు ఎవరూ అనని మాట ఏది?",
+        "hi-IN": "आपके बचपन का कौन-सा शब्द अब कोई नहीं बोलता?",
+        "ta-IN": "உங்க சின்ன வயசுல சொன்ன எந்த வார்த்தையை இப்போ யாரும் சொல்றதில்லை?",
+        "bn-IN": "আপনার ছোটবেলার কোন কথাটা এখন আর কেউ বলে না?",
+    },
+]
+QUESTIONS = [q for pair in zip(QUESTIONS, WORD_HUNT) for q in pair] + QUESTIONS[len(WORD_HUNT):]
+
 # Asked about a word from one of their own stories. Written by hand, like the questions above.
 WORD_QUESTION = {
     "en": "What does \u201c{word}\u201d mean?",
@@ -154,4 +202,22 @@ WORD_QUESTION = {
     "hi-IN": "आपने कहानी में एक शब्द कहा था: {word}। {word} का मतलब क्या होता है? ज़रा मुझे बताइए।",
     "ta-IN": "நீங்க கதை சொல்லும்போது ஒரு வார்த்தை சொன்னீங்க: {word}. {word} அப்படின்னா என்ன? எனக்குச் சொல்றீங்களா?",
     "bn-IN": "আপনি গল্প বলার সময় একটা কথা বলেছিলেন: {word}। {word} মানে কী? আমাকে বলবেন?",
+}
+
+# Asks for a new sentence with a word she has taught, so the AI can be tested on speech it has never heard.
+USE_QUESTION = {
+    "en": "Tell me something new with the word \u201c{word}\u201d.",
+    "te-IN": "{word} అనే మాటతో నాకు ఇంకో కొత్త సంగతి చెప్తారా?",
+    "hi-IN": "{word} शब्द बोलते हुए मुझे कोई नई बात बताइए।",
+    "ta-IN": "{word} அப்படிங்கிற வார்த்தையை வெச்சு எனக்குப் புதுசா ஏதாவது சொல்றீங்களா?",
+    "bn-IN": "{word} কথাটা দিয়ে আমাকে নতুন কিছু বলবেন?",
+}
+
+# For the next phone call, when no better question could be drawn from what she said.
+CALL_QUESTION = {
+    "en": "Will you tell me more about \u201c{word}\u201d?",
+    "te-IN": "{word} గురించి నాకు ఇంకా చెప్తారా?",
+    "hi-IN": "मुझे {word} के बारे में और बताइए।",
+    "ta-IN": "{word} பத்தி எனக்கு இன்னும் சொல்றீங்களா?",
+    "bn-IN": "{word} নিয়ে আমাকে আরও কিছু বলবেন?",
 }

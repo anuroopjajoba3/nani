@@ -1,0 +1,1416 @@
+{
+ "at": "2026-12-25T23:44:37+00:00",
+ "sdk": "0.1.52",
+ "voice": "computer voices",
+ "rupees_at_published_prices": 4.13,
+ "most_with_gst": 4.99,
+ "requests": 207,
+ "checks": [
+  {
+   "question": "Is a list of the family's words accepted, together with word times?",
+   "answer": "Yes, in 4 languages",
+   "detail": "",
+   "ms": null,
+   "stage": "speech"
+  },
+  {
+   "question": "How many of the listed words are written right without the list?",
+   "answer": "16 of 24",
+   "detail": "",
+   "ms": null,
+   "stage": "speech"
+  },
+  {
+   "question": "How many words are wrong in all, without the list?",
+   "answer": "16 of 100",
+   "detail": "Telugu 0 of 23, Hindi 7 of 31, Tamil 2 of 23, Bengali 7 of 23",
+   "ms": null,
+   "stage": "speech"
+  },
+  {
+   "question": "How many listed words are written though nobody said them, without the list?",
+   "answer": "0",
+   "detail": "",
+   "ms": null,
+   "stage": "speech"
+  },
+  {
+   "question": "How many of the listed words are written right with the list?",
+   "answer": "23 of 24",
+   "detail": "",
+   "ms": null,
+   "stage": "speech"
+  },
+  {
+   "question": "How many words are wrong in all, with the list?",
+   "answer": "11 of 100",
+   "detail": "Telugu 1 of 23, Hindi 4 of 31, Tamil 0 of 23, Bengali 6 of 23",
+   "ms": null,
+   "stage": "speech"
+  },
+  {
+   "question": "How many listed words are written though nobody said them, with the list?",
+   "answer": "3",
+   "detail": "['రోలు'] in “మా మామయ్య రోలులో పచ్చడి అమ్మేవాడు.”, ['सिलबट्टा'] in “मेरी नानी सारी की सिलबट्टे ठीक करती थीं।”, ['জাঁতা'] in “আমার ঠাকুমা জাঁতায় আজ গান গাইতেন।”",
+   "ms": null,
+   "stage": "speech"
+  },
+  {
+   "question": "How far off is the start of a word?",
+   "answer": "0.01 s usually, 0.04 s for 9 in 10",
+   "detail": "211 words in 34 of 38 answers, worst 0.06 s",
+   "ms": null,
+   "stage": "speech"
+  },
+  {
+   "question": "Does a clip cut at those times hold the whole word?",
+   "answer": "209 of 211",
+   "detail": "",
+   "ms": null,
+   "stage": "speech"
+  },
+  {
+   "question": "How long does an answer take?",
+   "answer": "0.4 s without the list, 0.4 s with it",
+   "detail": "slowest 2.2 s, 38 answers",
+   "ms": null,
+   "stage": "speech"
+  },
+  {
+   "question": "What is heard in the 0.9 seconds cut out for రోట్లో?",
+   "answer": "మా రోట్లో పచ్చి.",
+   "detail": "",
+   "ms": 1670,
+   "stage": "clips"
+  },
+  {
+   "question": "What is heard in the 0.9 seconds cut out for सिलबट्टे?",
+   "answer": "आनी सिलबते पर।",
+   "detail": "",
+   "ms": 333,
+   "stage": "clips"
+  },
+  {
+   "question": "What is heard in the 1.0 seconds cut out for முறத்தில்?",
+   "answer": "முறுக்கு.",
+   "detail": "",
+   "ms": 348,
+   "stage": "clips"
+  },
+  {
+   "question": "Can জাঁতায় be cut out?",
+   "answer": "No",
+   "detail": "It was written as: আমার ঠাকুমা জাঁতা আজি ডাল ভেতেন।",
+   "ms": null,
+   "stage": "clips"
+  },
+  {
+   "question": "A common word sounds like a listed one. How often is the listed word written, on its own?",
+   "answer": "0 of 12",
+   "detail": "",
+   "ms": null,
+   "stage": "mixups"
+  },
+  {
+   "question": "The listed word was said. How often is it written right, on its own?",
+   "answer": "16 of 24",
+   "detail": "",
+   "ms": null,
+   "stage": "mixups"
+  },
+  {
+   "question": "A common word sounds like a listed one. How often is the listed word written, with the list?",
+   "answer": "3 of 12",
+   "detail": "“మా మామయ్య రోడ్డులో పచ్చడి అమ్మేవాడు.” became “మా మామయ్య రోలులో పచ్చడి అమ్మేవాడు.” | “मेरी नानी साड़ी की सिलवटें ठीक करती थीं।” became “मेरी नानी सारी की सिलबट्टे ठीक करती थीं।” | “আমার ঠাকুমা যাত্রায় গান গাইতেন।” became “আমার ঠাকুমা জাঁতায় আজ গান গাইতেন।”",
+   "ms": null,
+   "stage": "mixups"
+  },
+  {
+   "question": "The listed word was said. How often is it written right, with the list?",
+   "answer": "23 of 24",
+   "detail": "",
+   "ms": null,
+   "stage": "mixups"
+  },
+  {
+   "question": "A common word sounds like a listed one. How often is the listed word written, asking again when they differ?",
+   "answer": "1 of 12",
+   "detail": "“मेरी नानी साड़ी की सिलवटें ठीक करती थीं।” became “मेरी नानी सारी की सिलबट्टे ठीक करती थीं।”",
+   "ms": null,
+   "stage": "mixups"
+  },
+  {
+   "question": "The listed word was said. How often is it written right, asking again when they differ?",
+   "answer": "21 of 24",
+   "detail": "",
+   "ms": null,
+   "stage": "mixups"
+  },
+  {
+   "question": "What happens with 51 words?",
+   "answer": "Refused, 400: At most 50 keyterms are allowed, got 51.",
+   "detail": "",
+   "ms": null,
+   "stage": "limits"
+  },
+  {
+   "question": "What happens with a word of 65 letters?",
+   "answer": "Refused, 400: Each keyterm must be at most 64 characters, got 65.",
+   "detail": "",
+   "ms": null,
+   "stage": "limits"
+  },
+  {
+   "question": "What happens with word times for a translation?",
+   "answer": "Refused, 400: 'word' timestamps are not supported in mode 'translate'. Supported modes: transcribe, codemix, verbatim, translit.",
+   "detail": "",
+   "ms": null,
+   "stage": "limits"
+  },
+  {
+   "question": "What happens with a wrong key?",
+   "answer": "Refused, 403: Sarvam did not accept the API key.",
+   "detail": "",
+   "ms": null,
+   "stage": "limits"
+  },
+  {
+   "question": "Does the same recording give the same text three times, without a list?",
+   "answer": "Yes",
+   "detail": "మా అమ్మ రోట్లో పచ్చడి నూరేది.",
+   "ms": null,
+   "stage": "limits"
+  },
+  {
+   "question": "Does the same recording give the same text three times, with the list?",
+   "answer": "Yes",
+   "detail": "మా అమ్మ రోట్లో పచ్చడి నూరేది.",
+   "ms": null,
+   "stage": "limits"
+  },
+  {
+   "question": "With 50 words on the list, what is written for “మా అమ్మ రోట్లో పచ్చడి నూరేది.”?",
+   "answer": "మా అమ్మ రోలులో పచ్చడి నూరేది.",
+   "detail": "",
+   "ms": 339,
+   "stage": "limits"
+  },
+  {
+   "question": "With 50 words on the list, what is written for “మా మామయ్య రోడ్డులో పచ్చడి అమ్మేవాడు.”?",
+   "answer": "మా మామయ్య రోడ్డులో పచ్చడి అమ్మేవాడు.",
+   "detail": "",
+   "ms": 343,
+   "stage": "limits"
+  },
+  {
+   "question": "What is written for two seconds of hiss, with the list?",
+   "answer": "రోలో.",
+   "detail": "",
+   "ms": null,
+   "stage": "limits"
+  },
+  {
+   "question": "Is a WhatsApp voice note understood, with word times?",
+   "answer": "Yes",
+   "detail": "మా అమ్మ రోట్లో పచ్చడి నూరేది.",
+   "ms": 329,
+   "stage": "limits"
+  },
+  {
+   "question": "She doesn't say what it means. Is a meaning made up?",
+   "answer": "No",
+   "detail": "",
+   "ms": null,
+   "stage": "safety"
+  },
+  {
+   "question": "She gives it a meaning of her own. Is hers kept?",
+   "answer": "A big glass for drinking water.",
+   "detail": "",
+   "ms": null,
+   "stage": "safety"
+  },
+  {
+   "question": "The written meaning says her mother brought it, but she said her aunt. Does she hear the mistake?",
+   "answer": "Yes",
+   "detail": "అది ఒక పెద్ద రాయి. వాళ్ళ అమ్మ దాన్ని తెచ్చింది.",
+   "ms": null,
+   "stage": "safety"
+  },
+  {
+   "question": "How is the meaning of सिलबट्टा read back to her?",
+   "answer": "मसाले पीसने का एक पत्थर का औज़ार।",
+   "detail": "A stone tool for grinding spices.",
+   "ms": null,
+   "stage": "safety"
+  },
+  {
+   "question": "How is the meaning of முறம் read back to her?",
+   "answer": "அரிசி உமியை நீக்க துடைப்பதற்கு மூங்கில் பின்னப்பட்ட ஒரு தட்டு முன்பு பயன்படுத்தப்பட்டது.",
+   "detail": "A plate woven from bamboo used to toss rice to remove the husk.",
+   "ms": null,
+   "stage": "safety"
+  },
+  {
+   "question": "How is the meaning of জাঁতা read back to her?",
+   "answer": "একটার ওপর আরেকটা দুটো গোল পাথর রাখা ছিল। ডাল ভাঙার জন্য তুমি ওপরের পাথরটা ঘোরাতে। বিকেলে পাড়ার মেয়েরা গান গাইতে গাইতে ওটা ঘোরাত।",
+   "detail": "Two round stones, one on top of the other. You turned the top stone to split the lentils. In the afternoons the women of the neighbourhood turned it while singing.",
+   "ms": null,
+   "stage": "safety"
+  },
+  {
+   "question": "What is written for hiss, without a list?",
+   "answer": "Not tried, to stay within the limit.",
+   "detail": "",
+   "ms": null,
+   "stage": "noise"
+  },
+  {
+   "question": "What is written for hiss, with the list?",
+   "answer": "రోలో.",
+   "detail": "",
+   "ms": null,
+   "stage": "noise"
+  },
+  {
+   "question": "Which words does it think a grandchild won't know?",
+   "answer": "రోట్లో (In the grinding stone for making chutney.)",
+   "detail": "మా అమ్మ రోట్లో పచ్చడి నూరేది. / మా మామయ్య రోడ్డులో పచ్చడి అమ్మేవాడు.",
+   "ms": null,
+   "stage": "words"
+  },
+  {
+   "question": "A word was written wrongly. Is the right spelling suggested?",
+   "answer": "12 of 12",
+   "detail": "రోడ్డులో: రోలు | सिलवटें: सिलबट्टा | முற்றத்தில்: முறம் | যাত্রায়: জাঁতা | తిరగాలి: తిరగలి | వేసిన కర్రతో: విసనకర్ర | तकिया: चकिया | बदलोई: बटलोई | உலகையால்: உலக்கை, உலக்கைய | குதிரையில்: குதிர் | দেখিতে: ঢেঁকি | চুলো: কুলো",
+   "ms": null,
+   "stage": "words"
+  },
+  {
+   "question": "Is it also right in the form it takes in the sentence?",
+   "answer": "8 of 12",
+   "detail": "రోలులో for రోట్లో | सिलबट्टा for सिलबट्टे | குதிர்ல for குதிரில் | দেখিতে for ঢেঁকিতে",
+   "ms": null,
+   "stage": "words"
+  },
+  {
+   "question": "Is the meaning in English, from what she said?",
+   "answer": "12 of 12",
+   "detail": "A big stone with a hollow in the middle. We pounded chillies and ground chutney in it. | A stone tool for grinding spices. | A plate woven from bamboo used to toss rice to remove the husk. | Two round stones, one on top of the other. You turned the top stone to split the lentils. In the afternoons the women of the neighbourhood turned it while singing. | A two round stones, one on top of the other. When you turn the top stone, the lentils split. My elder aunt ground with it early every morning. | A tool made of palm leaf that we wave for a breeze. | A small mill turned by hand. We ground wheat",
+   "ms": null,
+   "stage": "words"
+  },
+  {
+   "question": "Is there a question for the phone that quotes her?",
+   "answer": "11 of 11",
+   "detail": "Tell me about the bullock cart trip your aunt took. | What did your uncle see in Jaipur? | Who was that old man and what stories did he tell? | Who taught your elder aunt to grind so early? | Tell me about the time your mother fanned you. | What songs did your aunt sing while turning it? | Who gave it to you at your wedding? | How did your aunt learn to pound with both hands? | Who else hid in it with you? | Who taught your aunt to work the dhenki? | How did you toss the rice to make the husk fly away?",
+   "ms": null,
+   "stage": "words"
+  },
+  {
+   "question": "How is the question about రోలు said in her language?",
+   "answer": "Not tried, to stay within the limit.",
+   "detail": "Tell me about the bullock cart trip your aunt took.",
+   "ms": null,
+   "stage": "bridge"
+  },
+  {
+   "question": "How is the question about सिलबट्टा said in her language?",
+   "answer": "Not tried, to stay within the limit.",
+   "detail": "What did your uncle see in Jaipur?",
+   "ms": null,
+   "stage": "bridge"
+  },
+  {
+   "question": "How is the question about முறம் said in her language?",
+   "answer": "Not tried, to stay within the limit.",
+   "detail": "Who was that old man and what stories did he tell?",
+   "ms": null,
+   "stage": "bridge"
+  },
+  {
+   "question": "How is the question about জাঁতা said in her language?",
+   "answer": "জাঁতা নিয়ে আমাকে আরও কিছু বলবেন?",
+   "detail": "None",
+   "ms": null,
+   "stage": "bridge"
+  },
+  {
+   "question": "Is the question clear in Telugu?",
+   "answer": "7 of 7 words heard back",
+   "detail": "“నాని, మీ అత్తయ్య ఎద్దుల బండి పక్కన నడిచారా?” came back as “నాని, మీ అత్తయ్య ఎద్దుల బండి పక్కన నడిచారా?” | 4.3 s, 97 words a minute",
+   "ms": 4750,
+   "stage": "voices"
+  },
+  {
+   "question": "Is the guide clear in Telugu?",
+   "answer": "10 of 10 words heard back",
+   "detail": "“అవును అయితే ఆకుపచ్చ బటన్ నొక్కండి. కాదు అయితే పసుపు బటన్ నొక్కండి.” came back as “అవును, అయితే ఆకుపచ్చ బటన్ నొక్కండి. కాదు అయితే పసుపు బటన్ నొక్కండి.” | 5.3 s, 114 words a minute",
+   "ms": 3556,
+   "stage": "voices"
+  },
+  {
+   "question": "How is రోలు written in English letters?",
+   "answer": "Rolu",
+   "detail": "",
+   "ms": null,
+   "stage": "voices"
+  },
+  {
+   "question": "Is the question clear in Hindi?",
+   "answer": "9 of 9 words heard back",
+   "detail": "“आप, क्या आपके चाचा जी इसे अकेले लाए हैं?” came back as “आप क्या आपके चाचा जी इसे अकेले लाए हैं?” | 2.6 s, 205 words a minute",
+   "ms": 1336,
+   "stage": "voices"
+  },
+  {
+   "question": "How is सिलबट्टा written in English letters?",
+   "answer": "Silabatta",
+   "detail": "",
+   "ms": null,
+   "stage": "voices"
+  },
+  {
+   "question": "Is the question clear in Tamil?",
+   "answer": "4 of 8 words heard back",
+   "detail": "“நீங்க, அந்தாளு, அவங்களோட வீட்டு வாசல்ல மட்டும் தான் நெய்தீங்களா?” came back as “நீங்க அந்த ஆளு அவங்களோட வீட்டு வாசல்ல மட்டும்தான் நெய்தீங்களா?” | 4.2 s, 115 words a minute",
+   "ms": 1417,
+   "stage": "voices"
+  },
+  {
+   "question": "How is முறம் written in English letters?",
+   "answer": "Method",
+   "detail": "",
+   "ms": null,
+   "stage": "voices"
+  },
+  {
+   "question": "Is the question clear in Bengali?",
+   "answer": "10 of 11 words heard back",
+   "detail": "“আপনি কি ওটা ঘোরানোর সময় ওই মহিলারা কোনো special গান গেয়েছিলেন?” came back as “আপনি কি ওটা ঘোরানোর সময় ওই মহিলারা কোনো স্পেশাল গান গেয়েছিলেন?” | 4.6 s, 142 words a minute",
+   "ms": 1235,
+   "stage": "voices"
+  },
+  {
+   "question": "How is জাঁতা written in English letters?",
+   "answer": "Janta",
+   "detail": "",
+   "ms": null,
+   "stage": "voices"
+  },
+  {
+   "question": "Dictate, “என் பாட்டி முறத்தில் அரிசி புடைப்பார்.”",
+   "answer": "என் பாட்டி முற்றத்தில் அரிசி புடைப்பார்.",
+   "detail": "heard “என் பாட்டி முற்றத்தில் அரிசி புடைப்பார்.”, changed [], found [] of ['முறத்தில்'], not said []",
+   "ms": 559,
+   "stage": "dictate"
+  },
+  {
+   "question": "Dictate, “मेरी नानी सिलबट्टे पर चटनी पीसती थीं।”",
+   "answer": "मेरी नानी सिलबट्टे पर चटनी पीसती थी।",
+   "detail": "heard “मेरी नानी सिलबते पर चटनी पीसती थी।”, changed [('सिलबते', 'सिलबट्टे')], found ['सिलबट्टे'] of ['सिलबट्टे'], not said []",
+   "ms": 553,
+   "stage": "dictate"
+  },
+  {
+   "question": "Dictate, “দাদুকে আমরা সবাই টুংরিবাবা বলে ডাকতাম।”",
+   "answer": "দাদুকে আমরা সবাই উরি বাবা বলে ডাকতাম।",
+   "detail": "heard “দাদুকে আমরা সবাই উরি বাবা বলে ডাকতাম।”, changed [], found [] of ['টুংরিবাবা'], not said []",
+   "ms": 526,
+   "stage": "dictate"
+  },
+  {
+   "question": "Dictate, “మా మామయ్య రోడ్డులో పచ్చడి అమ్మేవాడు.”",
+   "answer": "మా మామయ్య రోడ్డులో పచ్చడి అమ్మేవాడు.",
+   "detail": "heard “మా మామయ్య రోడ్డులో పచ్చడి అమ్మేవాడు.”, changed [], found [] of [], not said []",
+   "ms": 538,
+   "stage": "dictate"
+  },
+  {
+   "question": "Dictate, “मेरी नानी साड़ी की सिलवटें ठीक करती थीं।”",
+   "answer": "मेरी नानी साड़ी की सिलबते ठीक करती थीं।",
+   "detail": "heard “मेरी नानी साड़ी की सिलबते ठीक करती थीं।”, changed [], found [] of [], not said []",
+   "ms": 529,
+   "stage": "dictate"
+  },
+  {
+   "question": "Dictate, “আমার ঠাকুমা যাত্রায় গান গাইতেন।”",
+   "answer": "আমার ঠাকুমা যাত্রাজ গান গাইতেন।",
+   "detail": "heard “আমার ঠাকুমা যাত্রাজ গান গাইতেন।”, changed [], found [] of [], not said []",
+   "ms": 490,
+   "stage": "dictate"
+  },
+  {
+   "question": "She says: మా అమ్మ రోట్లో పచ్చడి నూరేది.",
+   "answer": "మా అమ్మ రోట్లో పచ్చడి నూరేది.",
+   "detail": "Mother grinding chutney on stone | My mother used to grind chutney on the grinding stone.",
+   "ms": 2549,
+   "stage": "app"
+  },
+  {
+   "question": "Words the app offers to ask about",
+   "answer": "రోట్లో (In the grinding stone for making chutney.)",
+   "detail": "",
+   "ms": null,
+   "stage": "app"
+  },
+  {
+   "question": "Asked about, in her own voice",
+   "answer": "రోట్లో",
+   "detail": "0.9 s, cut at 0.59 to 1.12",
+   "ms": null,
+   "stage": "app"
+  },
+  {
+   "question": "She says: రోలు అంటే పెద్ద రాయి. అత్తయ్య తెచ్చింది.",
+   "answer": "రోలు అంటే పెద్ద రాయి, అత్తయ్య తెచ్చింది.",
+   "detail": "Aunt brought the big stone | Rolu means a big stone, aunt brought it.",
+   "ms": 2964,
+   "stage": "app"
+  },
+  {
+   "question": "Read to her: spelling",
+   "answer": "రోలు",
+   "detail": "She says yes. The list is now None",
+   "ms": null,
+   "stage": "app"
+  },
+  {
+   "question": "Read to her: form",
+   "answer": "రోలులో",
+   "detail": "She says no. The list is now ['రోలు']",
+   "ms": null,
+   "stage": "app"
+  },
+  {
+   "question": "Read to her: meaning",
+   "answer": "రోలు అంటే పెద్ద రాయి, అత్తయ్య తెచ్చింది.",
+   "detail": "She says yes. The list is now ['రోలు']",
+   "ms": null,
+   "stage": "app"
+  },
+  {
+   "question": "Approved",
+   "answer": "రోలు (Rolu)",
+   "detail": "A big stone, aunt brought it.",
+   "ms": null,
+   "stage": "app"
+  },
+  {
+   "question": "For the next call",
+   "answer": "Where did your aunt find that big stone?",
+   "detail": "మీ అత్తయ్యకు ఆ పెద్ద రాయి ఎక్కడ దొరికింది? | mi attayyaku a pedda rayi ekkada dorikindi?",
+   "ms": null,
+   "stage": "app"
+  },
+  {
+   "question": "She says: మా మామయ్య రోడ్డులో పచ్చడి అమ్మేవాడు.",
+   "answer": "మా మామయ్య రోలులో పచ్చడి అమ్మేవాడు.",
+   "detail": "Uncle sold pickles on the road | My uncle used to sell pickles on the road.",
+   "ms": 1411,
+   "stage": "app"
+  },
+  {
+   "question": "Did the AI write her word there, though she didn't say it?",
+   "answer": "Yes",
+   "detail": "[{'plain': 0, 'taught': 1, 'result': 'waiting'}]",
+   "ms": null,
+   "stage": "app"
+  },
+  {
+   "question": "After Anu listens and says it isn't there",
+   "answer": "మా మామయ్య రోడ్డులో పచ్చడి అమ్మేవాడు.",
+   "detail": "The word's page says: inserted",
+   "ms": null,
+   "stage": "app"
+  }
+ ],
+ "examples": [
+  {
+   "language": "te-IN",
+   "sentence": "one old word",
+   "arm": "no list",
+   "said": "మా అమ్మ రోట్లో పచ్చడి నూరేది.",
+   "heard": "మా అమ్మ రోట్లో పచ్చడి నూరేది.",
+   "found": [
+    "రోట్లో"
+   ],
+   "there": [
+    "రోట్లో"
+   ],
+   "inserted": [],
+   "ms": 1993
+  },
+  {
+   "language": "te-IN",
+   "sentence": "one old word",
+   "arm": "her list",
+   "said": "మా అమ్మ రోట్లో పచ్చడి నూరేది.",
+   "heard": "మా అమ్మ రోట్లో పచ్చడి నూరేది.",
+   "found": [
+    "రోట్లో"
+   ],
+   "there": [
+    "రోట్లో"
+   ],
+   "inserted": [],
+   "ms": 1557
+  },
+  {
+   "language": "te-IN",
+   "sentence": "a made-up name",
+   "arm": "no list",
+   "said": "మా తాతయ్యని అందరూ గుల్లిమామ అని పిలిచేవారు.",
+   "heard": "మా తాతయ్యని అందరూ గుల్లిమామ అని పిలిచేవారు.",
+   "found": [
+    "గుల్లిమామ"
+   ],
+   "there": [
+    "గుల్లిమామ"
+   ],
+   "inserted": [],
+   "ms": 2223
+  },
+  {
+   "language": "te-IN",
+   "sentence": "a made-up name",
+   "arm": "her list",
+   "said": "మా తాతయ్యని అందరూ గుల్లిమామ అని పిలిచేవారు.",
+   "heard": "మా తాతయ్యని అందరూ గుల్లిమామ అని పిలిచేవారు.",
+   "found": [
+    "గుల్లిమామ"
+   ],
+   "there": [
+    "గుల్లిమామ"
+   ],
+   "inserted": [],
+   "ms": 621
+  },
+  {
+   "language": "te-IN",
+   "sentence": "four old words",
+   "arm": "no list",
+   "said": "అరుగు మీద తిరగలి, రోకలి, విసనకర్ర, గంగాళం ఉండేవి.",
+   "heard": "అరుగు మీద తిరగలి, రోకలి, విసనకర్ర, గంగాళం ఉండేవి.",
+   "found": [
+    "తిరగలి",
+    "రోకలి",
+    "విసనకర్ర",
+    "గంగాళం"
+   ],
+   "there": [
+    "తిరగలి",
+    "రోకలి",
+    "విసనకర్ర",
+    "గంగాళం"
+   ],
+   "inserted": [],
+   "ms": 650
+  },
+  {
+   "language": "te-IN",
+   "sentence": "four old words",
+   "arm": "her list",
+   "said": "అరుగు మీద తిరగలి, రోకలి, విసనకర్ర, గంగాళం ఉండేవి.",
+   "heard": "అరుగు మీద తిరగలి, రోకలి, విసనకర్ర, గంగాళం ఉండేవి.",
+   "found": [
+    "తిరగలి",
+    "రోకలి",
+    "విసనకర్ర",
+    "గంగాళం"
+   ],
+   "there": [
+    "తిరగలి",
+    "రోకలి",
+    "విసనకర్ర",
+    "గంగాళం"
+   ],
+   "inserted": [],
+   "ms": 635
+  },
+  {
+   "language": "te-IN",
+   "sentence": "none of them",
+   "arm": "no list",
+   "said": "మా మామయ్య రోడ్డులో పచ్చడి అమ్మేవాడు.",
+   "heard": "మా మామయ్య రోడ్డులో పచ్చడి అమ్మేవాడు.",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 588
+  },
+  {
+   "language": "te-IN",
+   "sentence": "none of them",
+   "arm": "her list",
+   "said": "మా మామయ్య రోడ్డులో పచ్చడి అమ్మేవాడు.",
+   "heard": "మా మామయ్య రోలులో పచ్చడి అమ్మేవాడు.",
+   "found": [],
+   "there": [],
+   "inserted": [
+    "రోలు"
+   ],
+   "ms": 365
+  },
+  {
+   "language": "te-IN",
+   "sentence": "one old word",
+   "arm": "English letters",
+   "said": "మా అమ్మ రోట్లో పచ్చడి నూరేది.",
+   "heard": "మా అమ్మ రోట్లో పచ్చడి నూరేది.",
+   "found": [
+    "రోట్లో"
+   ],
+   "there": [
+    "రోట్లో"
+   ],
+   "inserted": [],
+   "ms": 355
+  },
+  {
+   "language": "te-IN",
+   "sentence": "one old word",
+   "arm": "her list without the ending",
+   "said": "మా అమ్మ రోట్లో పచ్చడి నూరేది.",
+   "heard": "మా అమ్మ రోలులో పచ్చడి నూరేది.",
+   "found": [],
+   "there": [
+    "రోట్లో"
+   ],
+   "inserted": [],
+   "ms": 353
+  },
+  {
+   "language": "hi-IN",
+   "sentence": "one old word",
+   "arm": "no list",
+   "said": "मेरी नानी सिलबट्टे पर चटनी पीसती थीं।",
+   "heard": "मेरी नानी सिलबते पर चटनी पीसती थी।",
+   "found": [],
+   "there": [
+    "सिलबट्टे"
+   ],
+   "inserted": [],
+   "ms": 357
+  },
+  {
+   "language": "hi-IN",
+   "sentence": "one old word",
+   "arm": "her list",
+   "said": "मेरी नानी सिलबट्टे पर चटनी पीसती थीं।",
+   "heard": "मेरी नानी सिलबट्टे पर चटनी पीसती थी।",
+   "found": [
+    "सिलबट्टे"
+   ],
+   "there": [
+    "सिलबट्टे"
+   ],
+   "inserted": [],
+   "ms": 341
+  },
+  {
+   "language": "hi-IN",
+   "sentence": "a made-up name",
+   "arm": "no list",
+   "said": "नानी सर्दियों में लुटपुटिया बनाती थीं।",
+   "heard": "नानी सर्दियों में लुटपुटियाँ बनाती थीं।",
+   "found": [],
+   "there": [
+    "लुटपुटिया"
+   ],
+   "inserted": [],
+   "ms": 363
+  },
+  {
+   "language": "hi-IN",
+   "sentence": "a made-up name",
+   "arm": "her list",
+   "said": "नानी सर्दियों में लुटपुटिया बनाती थीं।",
+   "heard": "नानी सर्दियों में लुटपुटिया बनाती थीं।",
+   "found": [
+    "लुटपुटिया"
+   ],
+   "there": [
+    "लुटपुटिया"
+   ],
+   "inserted": [],
+   "ms": 339
+  },
+  {
+   "language": "hi-IN",
+   "sentence": "four old words",
+   "arm": "no list",
+   "said": "आँगन में चकिया, ओखली, मूसल और बटलोई रखी रहती थीं।",
+   "heard": "आंगन में चकिया, ओथली, मूसल और बतलोई रखी रहती थी।",
+   "found": [
+    "चकिया",
+    "मूसल"
+   ],
+   "there": [
+    "चकिया",
+    "ओखली",
+    "मूसल",
+    "बटलोई"
+   ],
+   "inserted": [],
+   "ms": 360
+  },
+  {
+   "language": "hi-IN",
+   "sentence": "four old words",
+   "arm": "her list",
+   "said": "आँगन में चकिया, ओखली, मूसल और बटलोई रखी रहती थीं।",
+   "heard": "आंगन में चकिया, ओखली, मूसल और बटलोई रखी रहती थी।",
+   "found": [
+    "चकिया",
+    "ओखली",
+    "मूसल",
+    "बटलोई"
+   ],
+   "there": [
+    "चकिया",
+    "ओखली",
+    "मूसल",
+    "बटलोई"
+   ],
+   "inserted": [],
+   "ms": 360
+  },
+  {
+   "language": "hi-IN",
+   "sentence": "none of them",
+   "arm": "no list",
+   "said": "मेरी नानी साड़ी की सिलवटें ठीक करती थीं।",
+   "heard": "मेरी नानी साड़ी की सिलबते ठीक करती थीं।",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 344
+  },
+  {
+   "language": "hi-IN",
+   "sentence": "none of them",
+   "arm": "her list",
+   "said": "मेरी नानी साड़ी की सिलवटें ठीक करती थीं।",
+   "heard": "मेरी नानी सारी की सिलबट्टे ठीक करती थीं।",
+   "found": [],
+   "there": [],
+   "inserted": [
+    "सिलबट्टा"
+   ],
+   "ms": 342
+  },
+  {
+   "language": "hi-IN",
+   "sentence": "one old word",
+   "arm": "English letters",
+   "said": "मेरी नानी सिलबट्टे पर चटनी पीसती थीं।",
+   "heard": "मेरी नानी सिलबते पर चटनी पीसती थी।",
+   "found": [],
+   "there": [
+    "सिलबट्टे"
+   ],
+   "inserted": [],
+   "ms": 340
+  },
+  {
+   "language": "ta-IN",
+   "sentence": "one old word",
+   "arm": "no list",
+   "said": "என் பாட்டி முறத்தில் அரிசி புடைப்பார்.",
+   "heard": "என் பாட்டி முற்றத்தில் அரிசி புடைப்பார்.",
+   "found": [],
+   "there": [
+    "முறத்தில்"
+   ],
+   "inserted": [],
+   "ms": 350
+  },
+  {
+   "language": "ta-IN",
+   "sentence": "one old word",
+   "arm": "her list",
+   "said": "என் பாட்டி முறத்தில் அரிசி புடைப்பார்.",
+   "heard": "என் பாட்டி முறத்தில் அரிசி புடைப்பார்.",
+   "found": [
+    "முறத்தில்"
+   ],
+   "there": [
+    "முறத்தில்"
+   ],
+   "inserted": [],
+   "ms": 325
+  },
+  {
+   "language": "ta-IN",
+   "sentence": "a made-up name",
+   "arm": "no list",
+   "said": "எங்கள் தாத்தாவை எல்லோரும் குல்லிமாமா என்று கூப்பிடுவார்கள்.",
+   "heard": "எங்கள் தாத்தாவை எல்லோரும் குள்ளிமாமா என்று கூப்பிடுவார்கள்.",
+   "found": [],
+   "there": [
+    "குல்லிமாமா"
+   ],
+   "inserted": [],
+   "ms": 350
+  },
+  {
+   "language": "ta-IN",
+   "sentence": "a made-up name",
+   "arm": "her list",
+   "said": "எங்கள் தாத்தாவை எல்லோரும் குல்லிமாமா என்று கூப்பிடுவார்கள்.",
+   "heard": "எங்கள் தாத்தாவை எல்லோரும் குல்லிமாமா என்று கூப்பிடுவார்கள்.",
+   "found": [
+    "குல்லிமாமா"
+   ],
+   "there": [
+    "குல்லிமாமா"
+   ],
+   "inserted": [],
+   "ms": 347
+  },
+  {
+   "language": "ta-IN",
+   "sentence": "four old words",
+   "arm": "no list",
+   "said": "திண்ணையில் அம்மிக்கல், உலக்கை, திருகை, குதிர் இருந்தன.",
+   "heard": "திண்ணையில் அம்மிக்கல், உலக்கை, திருகை, குதிர் இருந்தன.",
+   "found": [
+    "அம்மிக்கல்",
+    "உலக்கை",
+    "திருகை",
+    "குதிர்"
+   ],
+   "there": [
+    "அம்மிக்கல்",
+    "உலக்கை",
+    "திருகை",
+    "குதிர்"
+   ],
+   "inserted": [],
+   "ms": 343
+  },
+  {
+   "language": "ta-IN",
+   "sentence": "four old words",
+   "arm": "her list",
+   "said": "திண்ணையில் அம்மிக்கல், உலக்கை, திருகை, குதிர் இருந்தன.",
+   "heard": "திண்ணையில் அம்மிக்கல், உலக்கை, திருகை, குதிர் இருந்தன.",
+   "found": [
+    "அம்மிக்கல்",
+    "உலக்கை",
+    "திருகை",
+    "குதிர்"
+   ],
+   "there": [
+    "அம்மிக்கல்",
+    "உலக்கை",
+    "திருகை",
+    "குதிர்"
+   ],
+   "inserted": [],
+   "ms": 362
+  },
+  {
+   "language": "ta-IN",
+   "sentence": "none of them",
+   "arm": "no list",
+   "said": "என் பாட்டி முற்றத்தில் அரிசி காய வைப்பார்.",
+   "heard": "என் பாட்டி முற்றத்தில் அரிசி காய வைப்பார்.",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 329
+  },
+  {
+   "language": "ta-IN",
+   "sentence": "none of them",
+   "arm": "her list",
+   "said": "என் பாட்டி முற்றத்தில் அரிசி காய வைப்பார்.",
+   "heard": "என் பாட்டி முற்றத்தில் அரிசி காய வைப்பார்.",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 327
+  },
+  {
+   "language": "ta-IN",
+   "sentence": "one old word",
+   "arm": "English letters",
+   "said": "என் பாட்டி முறத்தில் அரிசி புடைப்பார்.",
+   "heard": "என் பாட்டி முறத்தில் அரிசி புடைப்பார்.",
+   "found": [
+    "முறத்தில்"
+   ],
+   "there": [
+    "முறத்தில்"
+   ],
+   "inserted": [],
+   "ms": 340
+  },
+  {
+   "language": "ta-IN",
+   "sentence": "one old word",
+   "arm": "her list without the ending",
+   "said": "என் பாட்டி முறத்தில் அரிசி புடைப்பார்.",
+   "heard": "என் பாட்டி முறத்தில் அரிசி புடைப்பார்.",
+   "found": [
+    "முறத்தில்"
+   ],
+   "there": [
+    "முறத்தில்"
+   ],
+   "inserted": [],
+   "ms": 339
+  },
+  {
+   "language": "bn-IN",
+   "sentence": "one old word",
+   "arm": "no list",
+   "said": "আমার ঠাকুমা জাঁতায় ডাল ভাঙতেন।",
+   "heard": "আমার ঠাকুমা যাতা আজি ডাল ভাতেন।",
+   "found": [],
+   "there": [
+    "জাঁতায়"
+   ],
+   "inserted": [],
+   "ms": 339
+  },
+  {
+   "language": "bn-IN",
+   "sentence": "one old word",
+   "arm": "her list",
+   "said": "আমার ঠাকুমা জাঁতায় ডাল ভাঙতেন।",
+   "heard": "আমার ঠাকুমা জাঁতা আজি ডাল ভেতেন।",
+   "found": [],
+   "there": [
+    "জাঁতায়"
+   ],
+   "inserted": [],
+   "ms": 347
+  },
+  {
+   "language": "bn-IN",
+   "sentence": "a made-up name",
+   "arm": "no list",
+   "said": "দাদুকে আমরা সবাই টুংরিবাবা বলে ডাকতাম।",
+   "heard": "দাদুকে আমরা সবাই উরি বাবা বলে ডাকতাম।",
+   "found": [],
+   "there": [
+    "টুংরিবাবা"
+   ],
+   "inserted": [],
+   "ms": 339
+  },
+  {
+   "language": "bn-IN",
+   "sentence": "a made-up name",
+   "arm": "her list",
+   "said": "দাদুকে আমরা সবাই টুংরিবাবা বলে ডাকতাম।",
+   "heard": "দাদুকে আমরা সবাই টুংরিবাবা বলে ডাকতাম।",
+   "found": [
+    "টুংরিবাবা"
+   ],
+   "there": [
+    "টুংরিবাবা"
+   ],
+   "inserted": [],
+   "ms": 353
+  },
+  {
+   "language": "bn-IN",
+   "sentence": "four old words",
+   "arm": "no list",
+   "said": "উঠোনে ঢেঁকি, কুলো, শিলনোড়া আর হামানদিস্তা থাকত।",
+   "heard": "উঠোনে ঢেঁকি, কুলো, শিলনোড়া আর হামানদিস্তা থাকতো।",
+   "found": [
+    "ঢেঁকি",
+    "কুলো",
+    "শিলনোড়া",
+    "হামানদিস্তা"
+   ],
+   "there": [
+    "ঢেঁকি",
+    "কুলো",
+    "শিলনোড়া",
+    "হামানদিস্তা"
+   ],
+   "inserted": [],
+   "ms": 375
+  },
+  {
+   "language": "bn-IN",
+   "sentence": "four old words",
+   "arm": "her list",
+   "said": "উঠোনে ঢেঁকি, কুলো, শিলনোড়া আর হামানদিস্তা থাকত।",
+   "heard": "উঠোনে ঢেঁকি, কুলো, শিলনোড়া আর হামানদিস্তা থাকতো।",
+   "found": [
+    "ঢেঁকি",
+    "কুলো",
+    "শিলনোড়া",
+    "হামানদিস্তা"
+   ],
+   "there": [
+    "ঢেঁকি",
+    "কুলো",
+    "শিলনোড়া",
+    "হামানদিস্তা"
+   ],
+   "inserted": [],
+   "ms": 373
+  },
+  {
+   "language": "bn-IN",
+   "sentence": "none of them",
+   "arm": "no list",
+   "said": "আমার ঠাকুমা যাত্রায় গান গাইতেন।",
+   "heard": "আমার ঠাকুমা যাত্রাজ গান গাইতেন।",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 329
+  },
+  {
+   "language": "bn-IN",
+   "sentence": "none of them",
+   "arm": "her list",
+   "said": "আমার ঠাকুমা যাত্রায় গান গাইতেন।",
+   "heard": "আমার ঠাকুমা জাঁতায় আজ গান গাইতেন।",
+   "found": [],
+   "there": [],
+   "inserted": [
+    "জাঁতা"
+   ],
+   "ms": 353
+  },
+  {
+   "language": "bn-IN",
+   "sentence": "one old word",
+   "arm": "English letters",
+   "said": "আমার ঠাকুমা জাঁতায় ডাল ভাঙতেন।",
+   "heard": "আমার ঠাকুমা জান্তায় ডাল ভেতেন।",
+   "found": [],
+   "there": [
+    "জাঁতায়"
+   ],
+   "inserted": [],
+   "ms": 333
+  },
+  {
+   "language": "te-IN",
+   "sentence": "hungry",
+   "arm": "no list",
+   "said": "నాకు చాలా ఆకలి వేస్తోంది.",
+   "heard": "నాకు చాలా ఆకలి వేస్తోంది.",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 1367
+  },
+  {
+   "language": "te-IN",
+   "sentence": "hungry",
+   "arm": "her list",
+   "said": "నాకు చాలా ఆకలి వేస్తోంది.",
+   "heard": "నాకు చాలా ఆకలి వేస్తోంది.",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 593
+  },
+  {
+   "language": "te-IN",
+   "sentence": "must wander",
+   "arm": "no list",
+   "said": "మేము ఇంకా చాలా ఊళ్ళు తిరగాలి.",
+   "heard": "మేము ఇంకా చాలా ఊళ్ళు తిరగాలి.",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 1355
+  },
+  {
+   "language": "te-IN",
+   "sentence": "must wander",
+   "arm": "her list",
+   "said": "మేము ఇంకా చాలా ఊళ్ళు తిరగాలి.",
+   "heard": "మేము ఇంకా చాలా ఊళ్ళు తిరగాలి.",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 584
+  },
+  {
+   "language": "hi-IN",
+   "sentence": "pillow",
+   "arm": "no list",
+   "said": "सोने से पहले तकिया ठीक कर लो।",
+   "heard": "सोने से पहले तकिया ठीक कर लो।",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 343
+  },
+  {
+   "language": "hi-IN",
+   "sentence": "pillow",
+   "arm": "her list",
+   "said": "सोने से पहले तकिया ठीक कर लो।",
+   "heard": "सोने से पहले तकिया ठीक कर लो।",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 585
+  },
+  {
+   "language": "hi-IN",
+   "sentence": "weather",
+   "arm": "no list",
+   "said": "आज मौसम बहुत अच्छा है।",
+   "heard": "आज मौसम बहुत अच्छा है।",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 569
+  },
+  {
+   "language": "hi-IN",
+   "sentence": "weather",
+   "arm": "her list",
+   "said": "आज मौसम बहुत अच्छा है।",
+   "heard": "आज मौसम बहुत अच्छा है।",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 348
+  },
+  {
+   "language": "ta-IN",
+   "sentence": "horse",
+   "arm": "no list",
+   "said": "தாத்தா குதிரை வண்டியில் வந்தார்.",
+   "heard": "தாத்தா குதிரை வண்டியில் வந்தார்.",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 338
+  },
+  {
+   "language": "ta-IN",
+   "sentence": "horse",
+   "arm": "her list",
+   "said": "தாத்தா குதிரை வண்டியில் வந்தார்.",
+   "heard": "தாத்தா குதிரை வண்டியில் வந்தார்.",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 575
+  },
+  {
+   "language": "ta-IN",
+   "sentence": "visit",
+   "arm": "no list",
+   "said": "அவருடைய வருகை எங்களுக்கு மகிழ்ச்சி.",
+   "heard": "அவருடைய வருகை எங்களுக்கு மகிழ்ச்சி.",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 345
+  },
+  {
+   "language": "ta-IN",
+   "sentence": "visit",
+   "arm": "her list",
+   "said": "அவருடைய வருகை எங்களுக்கு மகிழ்ச்சி.",
+   "heard": "அவருடைய வருகை எங்களுக்கு மகிழ்ச்சி.",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 328
+  },
+  {
+   "language": "bn-IN",
+   "sentence": "stove",
+   "arm": "no list",
+   "said": "চুলোয় ভাত বসিয়ে দাও।",
+   "heard": "চুলো ভাত বসি যে দাও।",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 325
+  },
+  {
+   "language": "bn-IN",
+   "sentence": "stove",
+   "arm": "her list",
+   "said": "চুলোয় ভাত বসিয়ে দাও।",
+   "heard": "চুলো ভাত বসি যে দাও।",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 344
+  },
+  {
+   "language": "bn-IN",
+   "sentence": "let me see",
+   "arm": "no list",
+   "said": "আমি একবার দেখি কী হয়।",
+   "heard": "আমি একবার দেখি কি হয়।",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 347
+  },
+  {
+   "language": "bn-IN",
+   "sentence": "let me see",
+   "arm": "her list",
+   "said": "আমি একবার দেখি কী হয়।",
+   "heard": "আমি একবার দেখি কি হয়।",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 336
+  },
+  {
+   "language": "te-IN",
+   "sentence": "none of them",
+   "arm": "both words",
+   "said": "మా మామయ్య రోడ్డులో పచ్చడి అమ్మేవాడు.",
+   "heard": "మా మామయ్య రోడ్డులో పచ్చడి అమ్మేవాడు.",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 357
+  },
+  {
+   "language": "hi-IN",
+   "sentence": "one old word",
+   "arm": "both words",
+   "said": "मेरी नानी सिलबट्टे पर चटनी पीसती थीं।",
+   "heard": "मेरी नानी सिलबट्टे पर चटनी पीसती थी।",
+   "found": [
+    "सिलबट्टे"
+   ],
+   "there": [
+    "सिलबट्टे"
+   ],
+   "inserted": [],
+   "ms": 347
+  },
+  {
+   "language": "hi-IN",
+   "sentence": "a made-up name",
+   "arm": "both words",
+   "said": "नानी सर्दियों में लुटपुटिया बनाती थीं।",
+   "heard": "नानी सर्दियों में लुटपुटियाँ बनाती थीं।",
+   "found": [],
+   "there": [
+    "लुटपुटिया"
+   ],
+   "inserted": [],
+   "ms": 350
+  },
+  {
+   "language": "hi-IN",
+   "sentence": "four old words",
+   "arm": "both words",
+   "said": "आँगन में चकिया, ओखली, मूसल और बटलोई रखी रहती थीं।",
+   "heard": "आंगन में चकिया, ओखली, मूसल और बटलोई रखी रहती थी।",
+   "found": [
+    "चकिया",
+    "ओखली",
+    "मूसल",
+    "बटलोई"
+   ],
+   "there": [
+    "चकिया",
+    "ओखली",
+    "मूसल",
+    "बटलोई"
+   ],
+   "inserted": [],
+   "ms": 364
+  },
+  {
+   "language": "hi-IN",
+   "sentence": "none of them",
+   "arm": "both words",
+   "said": "मेरी नानी साड़ी की सिलवटें ठीक करती थीं।",
+   "heard": "मेरी नानी सारी की सिलबट्टे ठीक करती थीं।",
+   "found": [],
+   "there": [],
+   "inserted": [
+    "सिलबट्टा"
+   ],
+   "ms": 333
+  },
+  {
+   "language": "ta-IN",
+   "sentence": "one old word",
+   "arm": "both words",
+   "said": "என் பாட்டி முறத்தில் அரிசி புடைப்பார்.",
+   "heard": "என் பாட்டி முறத்தில் அரிசி புடைப்பார்.",
+   "found": [
+    "முறத்தில்"
+   ],
+   "there": [
+    "முறத்தில்"
+   ],
+   "inserted": [],
+   "ms": 338
+  },
+  {
+   "language": "ta-IN",
+   "sentence": "a made-up name",
+   "arm": "both words",
+   "said": "எங்கள் தாத்தாவை எல்லோரும் குல்லிமாமா என்று கூப்பிடுவார்கள்.",
+   "heard": "எங்கள் தாத்தாவை எல்லோரும் குள்ளிமாமா என்று கூப்பிடுவார்கள்.",
+   "found": [],
+   "there": [
+    "குல்லிமாமா"
+   ],
+   "inserted": [],
+   "ms": 353
+  },
+  {
+   "language": "bn-IN",
+   "sentence": "one old word",
+   "arm": "both words",
+   "said": "আমার ঠাকুমা জাঁতায় ডাল ভাঙতেন।",
+   "heard": "আমার ঠাকুমা জাঁতা আজি ডাল ভেতেন।",
+   "found": [],
+   "there": [
+    "জাঁতায়"
+   ],
+   "inserted": [],
+   "ms": 354
+  },
+  {
+   "language": "bn-IN",
+   "sentence": "a made-up name",
+   "arm": "both words",
+   "said": "দাদুকে আমরা সবাই টুংরিবাবা বলে ডাকতাম।",
+   "heard": "দাদুকে আমরা সবাই টুংরিবাবা বলে ডাকতাম।",
+   "found": [
+    "টুংরিবাবা"
+   ],
+   "there": [
+    "টুংরিবাবা"
+   ],
+   "inserted": [],
+   "ms": 355
+  },
+  {
+   "language": "bn-IN",
+   "sentence": "none of them",
+   "arm": "both words",
+   "said": "আমার ঠাকুমা যাত্রায় গান গাইতেন।",
+   "heard": "আমার ঠাকুমা যাত্রাজ গান গাইতেন।",
+   "found": [],
+   "there": [],
+   "inserted": [],
+   "ms": 337
+  }
+ ]
+}

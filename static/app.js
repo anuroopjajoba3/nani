@@ -1,75 +1,8 @@
 import { startRecording } from "./recorder.js";
-
-const app = document.getElementById("app");
-const [, side, token] = location.pathname.split("/");
-const base = `/api/f/${token}`;
-
-// ---- Small helpers ----
-
-// Text always goes in as text, never as HTML, because names and stories come from people.
-function h(tag, props = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props || {})) {
-    if (v === false || v == null) continue;
-    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k === "class") el.className = v;
-    else el.setAttribute(k, v === true ? "" : v);
-  }
-  el.append(...children.flat().filter((c) => c != null && c !== false));
-  return el;
-}
-
-const ICONS = {
-  play: "M8 5v14l11-7z", pause: "M6 5h4v14H6zM14 5h4v14h-4z", stop: "M6 6h12v12H6z",
-  mic: "M12 15a4 4 0 0 0 4-4V6a4 4 0 0 0-8 0v5a4 4 0 0 0 4 4zm7-4a7 7 0 0 1-6 6.9V21h-2v-3.1A7 7 0 0 1 5 11h2a5 5 0 0 0 10 0z",
-  phone: "M6.600 10.800a15 15 0 0 0 6.600 6.600l2.200-2.200a1 1 0 0 1 1-.25 11.500 11.500 0 0 0 3.600.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.500a1 1 0 0 1 1 1c0 1.250.2 2.450.57 3.570a1 1 0 0 1-.25 1z",
-  next: "M5 5v14l9-7zM16 5h3v14h-3z", send: "M3 20v-6l9-2-9-2V4l19 8z",
-  again: "M12 5V1L6 6.500l6 5.500V8a5 5 0 1 1-5 5H4a8 8 0 1 0 8-8z",
-  check: "m9.5 17.5-5-5L6 11l3.5 3.5L18 6l1.5 1.5z",
-};
-function icon(name) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS(svg.namespaceURI, "path");
-  path.setAttribute("d", ICONS[name]);
-  svg.append(path);
-  return svg;
-}
-
-async function api(path, options) {
-  let response;
-  try { response = await fetch(path, options); }
-  catch { throw new Error("Could not reach Nani. Check your connection and try again."); }
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(typeof body.detail === "string" ? body.detail : "Something went wrong. Please try again.");
-  }
-  return body;
-}
-const post = (path, data) => api(path, {
-  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data ?? {}),
-});
-function postAudio(path, blob, fields = {}) {
-  const form = new FormData();
-  form.append("audio", blob, "voice.wav");
-  for (const [k, v] of Object.entries(fields)) if (v != null) form.append(k, v);
-  return api(path, { method: "POST", body: form });
-}
-
-let noticeTimer;
-function notice(text) {
-  const el = document.getElementById("notice");
-  el.textContent = text;
-  el.classList.add("show");
-  clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => el.classList.remove("show"), 6000);
-}
-
-const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-const date = (iso) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
-const practiceBar = () => h("p", { class: "practice" },
-  "Practice mode: no Sarvam key found, so captions are samples and voices are a chime.");
+import { aiState, didSheSayIt, grandchildState, stageText, wordCard } from "./card.js";
+import { evidence } from "./evidence.js";
+import { reportCard } from "./report.js";
+import { api, app, base, clip, clock, date, h, hush, icon, notice, post, postAudio, practiceBar, remove, side, sound, sure } from "./common.js";
 
 // ---- Setup ----
 
@@ -103,8 +36,11 @@ async function setup() {
     button);
   app.replaceChildren(...[config.practice && practiceBar(), h("main", { class: "setup" },
     h("section", { class: "pitch" },
-      h("h1", {}, "Hear their stories. In their own voice."),
-      h("p", {}, "They talk in Telugu, Hindi, Tamil or Bengali. You read along in English, answer in English, and they hear you in their language.")),
+      h("h1", {}, "Every family speaks a language of its own."),
+      h("p", { class: "motto" }, "One teacher. Two students."),
+      h("p", {}, "Your grandmother says an old word in a story. She explains it in her own voice. Then you learn to say it, and the AI is told to listen for it."),
+      h("p", {}, "She only listens, talks and presses coloured buttons, in Telugu, Hindi, Tamil or Bengali."),
+      h("p", {}, h("a", { href: "/test" }, "How we test whether the AI learns"))),
     h("section", { class: "letter" }, form))].filter(Boolean));
 }
 
@@ -113,7 +49,7 @@ async function setup() {
 // Made for someone who does not read. Every step is spoken, buttons differ by colour and picture,
 // and there is one way forward at a time. The words on screen only help a family member beside them.
 async function elder() {
-  let state, recorder, recording, turn = 0;
+  let state, recorder, recording, turn = 0, screens = 0, resting = false, quietSince = 0;
   document.body.classList.add("elder");
 
   // One audio element throughout: once a tap has allowed it to play, phones let it keep playing.
@@ -133,6 +69,7 @@ async function elder() {
   function hush() {
     turn++;
     voice.pause();
+    quietSince = Date.now();
     document.body.classList.remove("speaking");
   }
 
@@ -154,11 +91,14 @@ async function elder() {
       } catch (error) { console.warn("Could not play", url, error); }
       if (mine !== turn) return false;
     }
+    quietSince = Date.now();
     document.body.classList.remove("speaking");
     return true;
   }
 
   const show = (...children) => {
+    resting = false;
+    screens++;
     app.replaceChildren(...[state?.practice && practiceBar(), h("main", {}, children)].filter(Boolean));
   };
   const button = (name, cls, label, onclick) =>
@@ -167,35 +107,88 @@ async function elder() {
   async function load() {
     state = await api(base);
     document.documentElement.lang = state.language;
-    const prompt = state.prompts[0];
-    ["from", "daily", "howto", "free", "sent", "fail", "short", "mic"].forEach((key) => clip(guide(key)).catch(() => {}));
-    if (prompt) clip(`${base}/audio/prompt/${prompt.id}`).catch(() => {});
+    const lines = state.consent_at ? ["free", "sent", "fail", "short", "mic", "noted"] : ["consent", "no_consent"];
+    for (const prompt of state.prompts.slice(0, 2)) {
+      lines.push(...prompt.before, ...prompt.after);
+      clip(`${base}/audio/prompt/${prompt.id}`).catch(() => {});
+    }
+    new Set(lines).forEach((key) => clip(guide(key)).catch(() => {}));
   }
 
   function tellPrompt() {
     const prompt = state.prompts[0];
     return prompt
-      ? speak(guide(prompt.kind === "daily" ? "daily" : "from"), `${base}/audio/prompt/${prompt.id}`, guide("howto"))
+      ? speak(...prompt.before.map(guide), `${base}/audio/prompt/${prompt.id}`, ...prompt.after.map(guide))
       : speak(guide("free"));
   }
+  const again = (tell) => button("play", "listen", state.guide.daily, () => {
+    if (document.body.classList.contains("speaking")) hush(); else tell();
+  });
+  const yesOrNo = (answer) => h("div", { class: "choice" },
+    button("check", "yes", state.guide.yes_no, () => answer(true)), button("cross", "no", state.guide.yes_no, () => answer(false)));
 
   // Phones stay silent until the screen is touched, so the first screen is one button and nothing else.
   function welcome() {
+    if (!state.ready) {
+      return show(h("p", {}, "For the family: this isn't ready yet. In the Sarvam account, switch off Model training and set Model APIs to No retention. Then add SARVAM_TRAINING_OFF=yes and SARVAM_NO_RETENTION=yes to .env and restart. Nothing is recorded before that."));
+    }
     show(button("play", "start", state.guide.daily, () => { home(); }));
   }
 
+  // Nothing is recorded until she has heard what happens to her voice and said yes.
+  function askConsent() {
+    const tell = () => speak(guide("consent"));
+    show(h("p", {}, state.guide.consent), again(tell), yesOrNo(async (yes) => {
+      if (!yes) {
+        show(h("p", { class: "words" }, state.guide.no_consent), button("play", "listen", state.guide.consent, askConsent));
+        speak(guide("no_consent"));
+      } else if (await deliver(() => post(`${base}/consent`, { yes: true }).then(load))) home();
+    }));
+    tell();
+  }
+
   function home() {
+    if (!state.consent_at) return askConsent();
     const prompt = state.prompts[0];
     recording = null;
     if (state.problem) console.warn(state.problem);
     show(
       h("p", { class: "words" }, prompt ? prompt.native : state.guide.free),
-      button("play", "listen", state.guide.daily, () => {
-        if (document.body.classList.contains("speaking")) hush(); else tellPrompt();
-      }),
-      button("mic", "record", state.guide.howto, () => record(prompt)),
+      again(tellPrompt),
+      prompt?.answer === "yes_no" ? yesOrNo((yes) => answer(prompt, yes))
+        : button("mic", "record", state.guide.howto, () => record(prompt)),
       state.prompts.length > 1 && button("next", "skip", "Next", () => skip(prompt)));
     tellPrompt();
+    resting = true;
+  }
+
+  async function answer(prompt, yes) {
+    const sent = await deliver(() => post(`${base}/prompts/${prompt.id}/answer`, { yes }));
+    if (!sent) return;
+    state.prompts = sent.prompts;
+    if (prompt.kind === "try") {
+      show(h("span", { class: "disc done" }, icon("check")));
+      await speak(guide("noted"));
+    }
+    home();
+    load().catch(() => {});
+  }
+
+  // Tries three times, then lets her try again with one button. Resolves only when it has arrived.
+  async function deliver(job) {
+    hush();
+    show(h("span", { class: "disc sending" }, icon("send")));
+    for (let attempt = 1; ; attempt++) {
+      try { return await job() ?? true; } catch (error) {
+        console.warn("Sending", error);
+        if (attempt < 3) { await new Promise((r) => setTimeout(r, 1500 * attempt)); continue; }
+        await new Promise((retry) => {
+          show(button("again", "retry", state.guide.fail, retry));
+          speak(guide("fail"));
+        });
+        return deliver(job);
+      }
+    }
   }
 
   async function skip(prompt) {
@@ -240,20 +233,7 @@ async function elder() {
 
   // Sends by itself, so there is no "send" step to understand. The recording is kept until it arrives.
   async function send(prompt) {
-    hush();
-    show(h("span", { class: "disc sending" }, icon("send")));
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await postAudio(`${base}/stories`, recording.blob, { prompt_id: prompt?.id });
-        break;
-      } catch (error) {
-        console.warn("Sending", error);
-        if (attempt < 3) { await new Promise((r) => setTimeout(r, 1500 * attempt)); continue; }
-        show(button("again", "retry", state.guide.fail, () => send(prompt)));
-        speak(guide("fail"));
-        return;
-      }
-    }
+    await deliver(() => postAudio(`${base}/stories`, recording.blob, { prompt_id: prompt?.id }));
     recording = null;
     show(h("span", { class: "disc done" }, icon("check")));
     state.prompts = state.prompts.filter((p) => p !== prompt);
@@ -271,9 +251,19 @@ async function elder() {
   document.addEventListener("visibilitychange", async () => {
     if (document.hidden) { if (!recorder) hush(); return; }
     if (recorder || recording) return;
+    const before = screens;
     await load().catch(() => {});
-    if (!recorder && !recording) welcome();
+    if (screens === before) welcome(); // unless she has already tapped
   });
+  // What she says can lead to a new question a few seconds later. Look for it, but only once she has been left in
+  // peace for a while, so that nothing changes under her finger.
+  setInterval(async () => {
+    const idle = () => resting && !document.hidden && !document.body.classList.contains("speaking") && Date.now() - quietSince > 6000;
+    if (!idle()) return;
+    const before = state.prompts[0]?.id;
+    await load().catch(() => {});
+    if (idle() && state.prompts[0]?.id !== before) home();
+  }, 4000);
 }
 
 // ---- Practice phone call ----
@@ -286,8 +276,12 @@ const WAIT_FOR_TALK = 9;    // seconds to wait before asking again
 async function call() {
   document.body.classList.add("elder", "calling");
   const state = await api(base);
-  const prompt = state.prompts[0];
+  const prompt = state.prompts.find((p) => p.answer === "voice"); // a yes or no needs the coloured buttons
   const caller = h("h1", {}, state.kid_name);
+  if (!state.consent_at || !state.ready) {
+    app.replaceChildren(h("main", {}, caller, h("p", {}, `${state.elder_name} hasn't agreed to be recorded yet. Open the link made for ${state.elder_name} first.`)));
+    return;
+  }
   const status = h("p", { class: "time" }, "Calling…");
   const voice = new Audio();
   let live = true, recorder = null, stopWaiting = null;
@@ -297,11 +291,10 @@ async function call() {
     clips[key] = fetch(url).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then((b) => URL.createObjectURL(b));
     clips[key].catch(() => {});
   };
-  ["hello", "free", "talk", "still", "bye", "bye_empty"].forEach((key) => load(key, `${base}/guide/${key}`));
-  if (prompt) {
-    load("intro", `${base}/guide/${prompt.kind === "daily" ? "daily" : "from"}`);
-    load("prompt", `${base}/audio/prompt/${prompt.id}`);
-  }
+  // On a call there are no buttons to explain, so "talk" takes the place of "howto".
+  const question = prompt ? [...prompt.before, "prompt", ...prompt.after.filter((key) => key !== "howto")] : [];
+  ["hello", "talk", "still", "bye", "bye_empty", ...question.filter((key) => key !== "prompt")].forEach((key) => load(key, `${base}/guide/${key}`));
+  if (prompt) load("prompt", `${base}/audio/prompt/${prompt.id}`);
 
   async function say(...keys) {
     for (const key of keys) {
@@ -359,7 +352,7 @@ async function call() {
     status.textContent = "0:00";
     let recording = null;
     try {
-      await say("hello", ...(prompt ? ["intro", "prompt"] : []), "talk");
+      await say("hello", ...question, "talk");
       if (live) recording = await listen(WAIT_FOR_TALK);
       if (live && !recording) { await say("still"); if (live) recording = await listen(WAIT_FOR_TALK); }
     } catch (error) {
@@ -390,169 +383,204 @@ async function call() {
 // ---- Grandchild ----
 
 async function grandchild() {
-  let state = await api(base), openId = state.stories[0]?.id ?? null, query = "", shown = "";
-  document.title = `${state.elder_name}'s stories`;
+  let state = await api(base), query = "", shown = "", justApproved = null;
+  let view = "stories", storyId = null, wordId = null, openReport = null, showReport = false;
+  const elder = state.elder_name;
+  document.title = `${elder}'s words`;
 
-  const story = h("section", { class: "story" });
-  const list = h("ol", { class: "archive" });
-  const count = h("p", { class: "count" });
-  const search = h("input", {
-    type: "search", placeholder: "Search their words, topics, questions", "aria-label": "Search stories",
-    oninput: () => { query = search.value; drawList(); },
-  });
+  // ---- The page around both views ----
 
-  const share = h("button", {
-    class: "secondary",
-    onclick: async () => {
-      const url = location.origin + state.elder_link;
-      try {
-        if (navigator.share && matchMedia("(pointer: coarse)").matches) await navigator.share({ url });
-        else { await navigator.clipboard.writeText(url); notice(`${state.elder_name}'s link is copied. Send it only to them.`); }
-      } catch (e) { if (e.name !== "AbortError") prompt(`${state.elder_name}'s link`, url); }
-    },
-  }, `Copy ${state.elder_name}'s link`);
-
-  const dictionary = h("section", { class: "dictionary" });
-  const tab = h("button", { class: "secondary", onclick: () => showWords(!wordsOpen) }, `${state.elder_name}'s words`);
-  let wordsOpen = false;
-
-  app.replaceChildren(...[state.practice && practiceBar(),
-    h("header", {}, h("h1", {}, `${state.elder_name}'s stories`),
-      h("div", { class: "actions" }, tab, share, h("a", { class: "primary", href: state.call_link, target: "_blank", rel: "noopener" }, icon("phone"), "Practice call"))),
-    h("main", { class: "desk" }, story,
-      h("aside", {}, h("h2", {}, "All stories"), search, count, list)),
-    dictionary].filter(Boolean));
-  dictionary.hidden = true;
-
-  // ---- Their words ----
-
-  const clip = new Audio();
-  let clipEnd = Infinity;
-  clip.addEventListener("timeupdate", () => { if (clip.currentTime >= clipEnd) clip.pause(); });
-  // Plays the elder's real recording, from one moment to another.
-  const playClip = (id, start = 0, end = Infinity) => {
-    story.querySelector("audio")?.pause();
-    clip.pause();
-    clipEnd = end;
-    clip.src = `${base}/audio/story/${id}#t=${start}`;
-    clip.play().catch(() => notice("Could not play that recording."));
+  const main = h("div", { class: "main" }), list = h("ol", { class: "archive" }), count = h("p", { class: "count" });
+  const search = h("input", { type: "search", oninput: () => { query = search.value; drawList(); } });
+  const heading = h("div", { class: "heading" }), listTitle = h("h2", {}), setup = h("div", { class: "todo" });
+  const copyLink = async () => {
+    const url = location.origin + state.elder_link;
+    try {
+      if (navigator.share && matchMedia("(pointer: coarse)").matches) await navigator.share({ url });
+      else { await navigator.clipboard.writeText(url); notice(`${elder}'s link is copied. Send it only to them.`); }
+    } catch (e) { if (e.name !== "AbortError") prompt(`${elder}'s link`, url); }
   };
-  const listenTo = (label, ...where) =>
-    h("button", { class: "link", onclick: () => playClip(...where) }, icon("play"), label);
+  const tabs = ["words", "stories"].map((name) => h("a", { href: `#${name}` }, name === "words" ? "Words" : "Stories"));
+  const listInfo = h("details", { class: "told" });
+  app.replaceChildren(...[state.practice && practiceBar(),
+    h("header", {}, h("b", { class: "brand" }, "Hello Nani"), h("nav", {}, tabs),
+      h("div", { class: "actions" }, h("button", { class: "secondary", onclick: copyLink }, `Copy ${elder}'s link`),
+        h("a", { class: "primary", href: state.call_link, target: "_blank", rel: "noopener" }, icon("phone"), "Practice call"))),
+    setup, heading,
+    h("main", { class: "desk" }, main, h("aside", {}, listTitle, search, count, list, listInfo)),
+    privacy()].filter(Boolean));
 
-  function showWords(open) {
-    wordsOpen = open;
-    clip.pause();
-    story.querySelector("audio")?.pause();
-    app.querySelector(".desk").hidden = open;
-    dictionary.hidden = !open;
-    tab.textContent = open ? "Back to stories" : `${state.elder_name}'s words`;
-    if (open) drawWords();
-  }
-
-  function drawWords() {
-    const known = state.words.filter((w) => w.status === "explained");
-    const asked = state.words.filter((w) => w.status === "asked").length;
-    const entries = h("dl", {});
-    const none = h("p", {});
-    const find = h("input", { type: "search", placeholder: "Search a word or a meaning", "aria-label": "Search words", oninput: draw });
-    function draw() {
-      const q = find.value.trim().toLowerCase();
-      const found = known.filter((w) => `${w.word} ${w.meaning}`.toLowerCase().includes(q));
-      none.textContent = found.length ? "" : known.length ? `${state.elder_name} hasn't explained that one yet.`
-        : `No words yet. Open a story, choose a word, and ask ${state.elder_name} what it means.`;
-      entries.replaceChildren(...found.map((w) => h("div", { class: "letter" },
-        h("dt", { lang: state.language }, w.word),
-        h("dd", {}, h("p", {}, w.meaning),
-          w.guess && h("p", { class: "guess" }, `The AI had guessed: ${w.guess}`),
-          h("div", { class: "actions" },
-            listenTo(`Hear ${state.elder_name} explain it`, w.answer_id),
-            listenTo("Hear it in the story", w.story_id, w.start, w.end))))));
-    }
+  // The address says what is open, so the back button works and a word or a story can be linked to.
+  function route() {
+    const [name, id] = location.hash.slice(1).split("/");
+    const was = view;
+    view = ["story", "stories"].includes(name) ? "stories" : ["word", "words"].includes(name) ? "words"
+      : state.words.some((w) => w.stage !== "found") ? "words" : "stories";
+    if (name === "story") storyId = Number(id);
+    if (name === "word") wordId = Number(id);
+    hush();
+    if (was !== view) search.value = query = "";
     draw();
-    dictionary.replaceChildren(h("h2", {}, `${state.elder_name}'s words`),
-      h("p", { class: "from" }, `Every meaning here comes from ${state.elder_name}, not from the AI.`,
-        asked ? ` ${asked} still to be answered.` : ""), find, none, entries);
+    if (id && matchMedia("(max-width: 860px)").matches) main.scrollIntoView();
+  }
+  const openStory = (id, report = false) => { openReport = report ? id : null; showReport = report; location.hash = `story/${id}`; };
+
+  function draw() {
+    tabs.forEach((tab, i) => { if ((i === 0) === (view === "words")) tab.setAttribute("aria-current", "page"); else tab.removeAttribute("aria-current"); });
+    heading.replaceChildren(...(view === "words"
+      ? [h("h1", {}, "One teacher. Two students."), h("p", {}, `${elder} teaches a word. ${state.kid_name} learns to say it. Sarvam's AI is told to listen for it.`)]
+      : [h("h1", {}, `${elder}'s stories`)]));
+    listTitle.textContent = view === "words" ? `All of ${elder}'s words` : "All stories";
+    search.placeholder = view === "words" ? "Search a word or a meaning" : "Search words, topics, questions";
+    search.setAttribute("aria-label", view === "words" ? "Search words" : "Search stories");
+    drawTodo();
+    drawMain();
+    drawList();
+    drawListInfo();
   }
 
-  function wordList(s) {
-    const mine = state.words.filter((w) => w.story_id === s.id);
-    const act = (button, path, data) => {
-      button.disabled = true;
-      return post(`${base}/words${path}`, data).then(refresh).then(drawStory)
-        .catch((e) => { notice(e.message); button.disabled = false; });
-    };
-    const rows = mine.map((w) => {
-      const spelling = h("input", { value: w.word, maxlength: 60, lang: state.language, "aria-label": "The word" });
-      return h("li", {},
-        w.status === "found" ? spelling : h("b", { lang: state.language }, w.word),
-        h("p", {}, w.status === "explained" ? w.meaning : w.status === "asked" ? `Waiting for ${state.elder_name} to explain it.`
-          : w.answer_id ? `${state.elder_name} answered, but no meaning came through. You can ask again.`
-          : w.guess ? `The AI's guess: ${w.guess}` : "Added by you"),
-        h("div", { class: "actions" }, listenTo("Hear it", w.story_id, w.start, w.end),
-          w.answer_id && listenTo("Hear the answer", w.answer_id),
-          w.status === "found" && h("button", { class: "secondary", onclick: (e) => act(e.currentTarget, `/${w.id}/ask`, { word: spelling.value }) }, `Ask ${state.elder_name}`),
-          w.status === "found" && h("button", { class: "link", onclick: (e) => act(e.currentTarget, `/${w.id}/dismiss`) }, "Skip")));
-    });
-    const line = h("select", { "aria-label": "Where it was said" },
-      s.captions.map((c, i) => h("option", { value: i }, `${clock(c.start)}  ${c.english || c.native}`)));
-    const word = h("input", { maxlength: 60, placeholder: "The word, as they say it", "aria-label": "Word to add" });
-    return h("section", { class: "words-found" }, h("h3", {}, "Words to ask about"),
-      h("p", { class: "from" }, "Listen first and fix the spelling if it's wrong. Rare words are the ones AI mishears."),
-      rows.length > 0 && h("ul", {}, rows),
-      h("details", {}, h("summary", {}, "Add a word you heard"), line, word,
-        h("button", { class: "secondary", onclick: (e) => {
-          if (!word.value.trim()) { word.focus(); return; }
-          act(e.currentTarget, "", { story_id: s.id, line: Number(line.value), word: word.value });
-        } }, "Add word")));
+  // What still has to be done before anyone can be recorded.
+  function drawTodo() {
+    setup.replaceChildren(...[
+      state.ready && !state.consent_at && h("p", {}, `${elder} hasn't agreed to be recorded yet. Open the link on ${elder}'s phone. It says aloud what happens to the recordings, and ${elder} presses green to agree. `,
+        h("button", { class: "link", onclick: copyLink }, `Copy ${elder}'s link`)),
+      !state.ready && h("p", {}, "Nothing is sent to Sarvam yet. First, in the Sarvam account, switch off Model training and set Model APIs to No retention. Then add SARVAM_TRAINING_OFF=yes and SARVAM_NO_RETENTION=yes to .env and restart."),
+    ].filter(Boolean));
   }
 
-  const searchable = (s) => [s.title, s.question, ...s.topics,
-    ...s.captions.flatMap((c) => [c.english, c.native])].join(" ").toLowerCase();
+  // Sends one change, then shows the result.
+  async function act(button, path, data, send = post) {
+    button.disabled = true;
+    try {
+      await send(base + path, data);
+      await refresh(true);
+      return true;
+    } catch (e) { notice(e.message); button.disabled = false; }
+  }
+  const context = () => ({ state, act, refresh, openStory, justApproved });
+
+  const currentWord = () => state.words.find((w) => w.id === wordId) ?? state.words.find((w) => w.stage === "approved") ?? state.words[0];
+  const currentStory = () => state.stories.find((s) => s.id === storyId) ?? state.stories[0];
+  const snapshot = () => {
+    if (view === "words") return JSON.stringify([currentWord() ?? null, state.stories.map((s) => s.title)]);
+    const s = currentStory();
+    return JSON.stringify([s ?? null, state.words.filter((w) => s && [w.story_id, w.answer_id, ...w.ai.tries.map((t) => t.story_id)].includes(s.id))]);
+  };
+
+  function drawMain() {
+    shown = snapshot();
+    if (view === "words") {
+      const w = currentWord();
+      main.replaceChildren(w ? wordCard(w, context()) : h("article", { class: "letter" }, h("h2", {}, "No words yet"),
+        h("p", {}, `Open one of ${elder}'s stories and tap a word you don't know. ${elder} explains it in the next recording.`),
+        h("a", { class: "secondary", href: "#stories" }, "Open the stories")));
+      justApproved = null;
+    } else drawStory(currentStory());
+  }
 
   function drawList() {
-    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const found = state.stories.filter((s) => { const text = searchable(s); return words.every((w) => text.includes(w)); });
-    count.textContent = !state.stories.length ? "Stories will collect here."
-      : words.length ? (found.length ? `${found.length} of ${state.stories.length}` : "No story mentions that yet.") : "";
-    list.replaceChildren(...found.map((s) => h("li", {},
-      h("button", { "aria-current": s.id === openId ? "true" : null, onclick: () => open(s.id) },
-        h("b", {}, s.title || (s.status === "failed" ? "Captions didn't finish" : "Writing captions…")),
-        h("span", {}, `${date(s.created)} · ${clock(s.seconds)}`)))));
+    const typed = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const all = view === "words" ? state.words : state.stories;
+    const text = view === "words" ? (w) => [w.word, w.roman, w.meaning, w.line_english, ...w.spellings.map((s) => s.text)].join(" ")
+      : (s) => [s.title, s.question, ...s.topics, ...s.captions.flatMap((c) => [c.english, c.native])].join(" ");
+    const found = all.filter((x) => { const t = text(x).toLowerCase(); return typed.every((q) => t.includes(q)); });
+    count.textContent = !all.length ? (view === "words" ? "Words will collect here." : "Stories will collect here.")
+      : typed.length ? (found.length ? `${found.length} of ${all.length}` : `Nothing like that yet.`) : "";
+    const open = view === "words" ? currentWord()?.id : currentStory()?.id;
+    list.replaceChildren(...found.map((x) => h("li", {}, view === "words"
+      ? h("a", { href: `#word/${x.id}`, "aria-current": x.id === open && "true" },
+        h("b", { lang: state.language, class: "small-word" }, x.word), x.meaning && h("span", {}, x.meaning),
+        x.stage === "approved" ? [h("span", { class: "who" }, h("i", {}, state.kid_name), grandchildState(x, state)), h("span", { class: "who" }, h("i", {}, "AI"), aiState(x))]
+          : h("span", { class: "from" }, stageText(x, state)))
+      : h("a", { href: `#story/${x.id}`, "aria-current": x.id === open && "true" },
+        h("b", {}, x.title || (x.status === "failed" ? "Captions didn't finish" : "Writing captions…")),
+        h("span", {}, `${date(x.created)}, ${clock(x.seconds)}`)))));
   }
 
-  const snapshot = (s) => JSON.stringify([s ?? null, state.words.filter((w) => w.story_id === s?.id)]);
-
-  function open(id) {
-    openId = id;
-    drawStory();
-    drawList();
-    if (matchMedia("(max-width: 860px)").matches) story.scrollIntoView({ behavior: "smooth" });
+  function drawListInfo() {
+    const terms = state.list?.terms ?? [];
+    listInfo.hidden = view !== "words" || !state.list;
+    const open = listInfo.open;
+    listInfo.replaceChildren(h("summary", {}, "What Sarvam is told"),
+      h("p", {}, terms.length ? `With each new recording, the app sends ${terms.length === 1 ? "this spelling" : `these ${terms.length} spellings`} that ${elder} approved, so the AI knows what to listen for. The model itself is not trained or changed.`
+        : "Nothing. No approved word needs a place on the list right now."),
+      h("p", { lang: state.language, class: "terms" }, terms.join(", ")),
+      h("p", { class: "from" }, `Version ${state.list?.version} of the list, from ${date(state.list?.created ?? 0)}`),
+      h("p", {}, h("a", { href: "/test" }, "How we test whether this helps")));
+    listInfo.open = open;
   }
 
-  function drawStory() {
-    story.querySelector("audio")?.pause();
-    const s = state.stories.find((x) => x.id === openId);
-    shown = snapshot(s);
+  // ---- One story ----
+
+  function drawStory(s) {
     if (!s) {
-      story.replaceChildren(h("article", { class: "letter" },
-        h("h2", {}, `Ask ${state.elder_name} something`),
-        h("p", {}, `Open their link on ${state.elder_name}'s phone, allow the microphone, and add the page to the home screen. After that they tap once, and everything is spoken in ${state.language_name}. You can also ask your own question.`)),
+      main.replaceChildren(h("article", { class: "letter" },
+        h("h2", {}, `Ask ${elder} something`),
+        h("p", {}, `Open ${elder}'s link on ${elder}'s phone, allow the microphone, and add the page to the home screen. After that it takes one tap, and everything is spoken in ${state.language_name}. You can also ask your own question.`)),
         composer(null, ["What was your wedding day like?", "What games did you play as a child?"]));
       return;
     }
-    story.replaceChildren(h("article", { class: "letter" },
+    const waiting = state.words.flatMap((w) => w.ai.tries.filter((t) => t.story_id === s.id && t.result === "waiting").map((t) => [w, t]));
+    const report = h("details", { class: "report-card", ontoggle: async () => {
+      openReport = report.open ? s.id : null;
+      if (!report.open || report.childElementCount > 1) return;
+      try { report.append(await reportCard(s, state)); } catch (e) { notice(e.message); }
+    } }, h("summary", {}, "The AI's report card"));
+    main.replaceChildren(...[h("article", { class: "letter story" },
       h("div", { class: "postmark", "aria-hidden": "true" }, new Date(s.created).toLocaleDateString("en-IN", { day: "2-digit", month: "short" })),
       s.question && h("p", { class: "from" }, s.question_kind === "kid" ? "You said: " : "Asked: ", s.question),
-      h("h2", {}, s.title || `A new story from ${state.elder_name}`),
+      h("h2", {}, s.title || `A new story from ${elder}`),
       player(s),
       s.status === "working" && h("p", { class: "working" }, "Writing the captions. You can listen now."),
       s.status === "failed" && h("div", { class: "failed" }, h("p", {}, s.error, " The recording is safe."),
-        h("button", { class: "secondary", onclick: () => post(`${base}/stories/${s.id}/retry`).then(refresh).catch((e) => notice(e.message)) }, "Try captions again")),
+        h("button", { class: "secondary", onclick: (e) => act(e.currentTarget, `/stories/${s.id}/retry`) }, "Try captions again")),
       s.topics.length > 0 && h("p", { class: "topics" }, s.topics.map((topic) =>
         h("button", { onclick: () => { search.value = query = topic; drawList(); } }, topic)))),
-      s.status === "ready" && s.question_kind !== "word" ? wordList(s) : "",
-      composer(s.id, s.follow_ups));
+    waiting.length > 0 && h("section", { class: "checks" }, h("h3", {}, "Mark the AI"),
+      h("p", { class: "from" }, "It can't mark its own work. Say what you heard, then see what the AI wrote."), waiting.map(([w, t]) => didSheSayIt(w, t, context()))),
+    s.status === "ready" && wordList(s),
+    s.status === "ready" && report,
+    composer(s.id, s.follow_ups),
+    h("p", { class: "tidy" }, h("button", { class: "link", onclick: (e) => deleteStory(e.currentTarget, s) }, "Delete this recording"))].filter(Boolean));
+    report.open = openReport === s.id;
+    if (showReport) report.scrollIntoView();
+    showReport = false;
+  }
+
+  async function deleteStory(button, s) {
+    const lost = state.words.filter((w) => [w.story_id, w.answer_id].includes(s.id)).map((w) => `“${w.word}”`);
+    const also = lost.length ? ` The word${lost.length > 1 ? "s" : ""} ${lost.join(", ")} came from it and will be deleted too.` : "";
+    if (await sure(`Delete “${s.title || "this recording"}”, its captions and your replies to it?${also} This can't be undone, and it can't reach copies that Sarvam may keep.`, "Delete recording")) {
+      storyId = null;
+      await act(button, `/stories/${s.id}`, null, remove);
+      location.hash = "stories";
+    }
+  }
+
+  // Words that came from this story. The AI finds some, and the family adds the ones it misheard.
+  function wordList(s) {
+    const mine = state.words.filter((w) => w.story_id === s.id);
+    const line = h("select", { "aria-label": "Where it was said" },
+      s.captions.map((c, i) => h("option", { value: i }, `${clock(c.start)}  ${c.english || c.native}`)));
+    const word = h("input", { maxlength: 60, placeholder: "The word, as they say it", "aria-label": "Word to add" });
+    return h("section", { class: "words-found" }, h("h3", {}, "Words from this story"),
+      h("p", { class: "from" }, "Tap a word above to hear it or ask about it. Rare words are the ones the AI gets wrong, so trust your ears."),
+      mine.length > 0 && h("ul", {}, mine.map((w) => h("li", {}, h("a", { href: `#word/${w.id}` }, h("b", { lang: state.language }, w.word),
+        h("span", {}, w.stage === "approved" ? w.meaning : stageText(w, state)))))),
+      h("details", {}, h("summary", {}, "Add a word that isn't in the captions"), line, word,
+        h("button", { class: "secondary", onclick: (e) => {
+          if (!word.value.trim()) { word.focus(); return; }
+          pick(e.currentTarget, { story_id: s.id, line: Number(line.value), word: word.value });
+        } }, "Add word")));
+  }
+
+  async function pick(button, data) {
+    button.disabled = true;
+    try {
+      const { id } = await post(`${base}/words`, data);
+      state = await api(base);
+      location.hash = `word/${id}`;
+    } catch (e) { notice(e.message); button.disabled = false; }
   }
 
   function player(s) {
@@ -560,9 +588,48 @@ async function grandchild() {
     const toggle = h("button", { class: "disc", "aria-label": "Play", onclick: () => (audio.paused ? audio.play() : audio.pause()) }, icon("play"));
     const bar = h("input", { type: "range", min: 0, max: s.seconds, step: 0.1, value: 0, "aria-label": "Position", oninput: () => { audio.currentTime = bar.value; } });
     const time = h("span", { class: "time" }, clock(s.seconds));
-    const lines = s.captions.map((c) => h("button", {
-      class: "line", onclick: () => { audio.currentTime = c.start; audio.play(); },
-    }, h("span", {}, c.english), h("span", { class: "native", lang: state.language }, c.native)));
+    const tries = state.words.flatMap((w) => w.ai.tries.filter((t) => t.story_id === s.id && t.start != null).map((t) => [w, t]));
+    let chosen = null;
+
+    // Tapping a word opens what can be done with it, right under its line.
+    function choose(button, i, at, word) {
+      const same = chosen?.button === button;
+      chosen?.button.removeAttribute("aria-pressed");
+      chosen?.panel.remove();
+      chosen = null;
+      if (same) return;
+      const text = word.text.replace(/^[\s"'“]+|[\s.,;:?!।"'”]+$/g, "");
+      const taught = state.words.filter((w) => w.stage === "approved");
+      const really = h("select", { "aria-label": `Which word ${elder} really said`, onchange: () => act(really, `/words/${really.value}/missed`, { story_id: s.id, line: i, at }) },
+        h("option", { value: "" }, `${elder} really said…`), taught.map((w) => h("option", { value: w.id, lang: state.language }, w.word)));
+      const panel = h("div", { class: "chosen" }, h("b", { lang: state.language }, text),
+        word.start != null && sound("Hear it", clip(s.id, word.start, word.end)),
+        h("button", { class: "secondary", onclick: (e) => pick(e.currentTarget, { story_id: s.id, line: i, at, word: text }) }, "Learn this word"),
+        taught.length > 0 && really);
+      button.setAttribute("aria-pressed", "true");
+      lines[i].append(panel);
+      chosen = { button, panel };
+    }
+    // From the keyboard, each line is one stop, and the arrow keys move along its words.
+    function walk(e) {
+      const step = { ArrowRight: "nextElementSibling", ArrowLeft: "previousElementSibling" }[e.key];
+      const next = step && e.target[step];
+      if (!next) return;
+      e.preventDefault();
+      e.target.tabIndex = -1;
+      next.tabIndex = 0;
+      next.focus();
+    }
+    const spoken = (c, i) => (c.words ?? c.native.split(" ").map((text) => ({ text, start: null }))).flatMap((word, at, all) => {
+      if (!word.text) return [];  // it was written because of the list, and the family says it was not said
+      const heard = word.start != null && tries.find(([, t]) => word.start >= t.start - 0.01 && word.end <= t.end + 0.01);
+      return [h("button", { tabindex: at === all.findIndex((w) => w.text) ? 0 : -1, lang: state.language, class: heard && heard[1].taught && !heard[1].plain && heard[1].result === "waiting" ? "unsure" : null,
+        title: heard ? `${heard[0].word}: ${heard[1].result === "waiting" ? "not checked yet" : "checked"}` : null,
+        onclick: (e) => choose(e.currentTarget, i, at, word) }, word.text), " "];
+    });
+    const lines = s.captions.map((c, i) => h("div", { class: "line" },
+      h("button", { class: "english", onclick: () => { audio.currentTime = c.start; audio.play(); } }, c.english || "Play this part"),
+      h("p", { class: "native", onkeydown: walk }, spoken(c, i))));
     const draw = () => {
       toggle.replaceChildren(icon(audio.paused ? "play" : "pause"));
       toggle.setAttribute("aria-label", audio.paused ? "Play" : "Pause");
@@ -612,7 +679,7 @@ async function grandchild() {
       try {
         await post(`${base}/messages`, { text: text.value, story_id: storyId });
         text.value = "";
-        notice(`Sent. ${state.elder_name} will hear it in ${state.language_name}.`);
+        notice(`Sent. ${elder} will hear it in ${state.language_name}.`);
         await refresh();
         drawSent();
       } catch (e) { notice(e.message); }
@@ -626,35 +693,56 @@ async function grandchild() {
         const audio = h("audio", { src: `${base}/audio/prompt/${m.id}`, preload: "none" });
         return h("div", {}, h("p", {}, m.english), h("p", { class: "native", lang: state.language }, m.native), audio,
           h("button", { class: "link", onclick: () => { audio.currentTime = 0; audio.play(); } }, `Hear it in ${state.language_name}`),
-          m.done ? h("span", {}, `${state.elder_name} has seen this`) : null);
+          m.done ? h("span", {}, `${elder} has heard this`) : null);
       }));
     }
     drawSent();
     return h("section", { class: "composer" },
-      h("h3", {}, storyId ? `Reply to ${state.elder_name}` : "Your question"), sent,
+      h("h3", {}, storyId ? `Reply to ${elder}` : "Your question"), sent,
       ideas.length > 0 && h("div", { class: "ideas" }, ideas.map((q) =>
         h("button", { onclick: () => { text.value = q; text.focus(); } }, q))),
       text, h("div", { class: "actions" }, voice, send));
   }
 
-  async function refresh() {
-    const hadNone = !state.stories.length;
+  async function refresh(redraw = false) {
+    const approvedBefore = new Set(state.words.filter((w) => w.approved_at).map((w) => w.id));
     state = await api(base);
-    if (hadNone && state.stories.length) openId = state.stories[0].id;
+    justApproved = state.words.find((w) => w.approved_at && !approvedBefore.has(w.id))?.id ?? justApproved;
     drawList();
-    // Redraw the open story only if it changed and nobody is typing or listening.
-    const s = state.stories.find((x) => x.id === openId);
-    const busy = story.querySelector("textarea")?.value || story.contains(document.activeElement) && document.activeElement.matches("input, select") || story.querySelector(".live") ||
-      [...story.querySelectorAll("audio")].some((a) => !a.paused);
-    if (snapshot(s) !== shown && !busy) drawStory();
-    if (wordsOpen && !dictionary.querySelector("input")?.value && clip.paused) drawWords();
+    drawTodo();
+    drawListInfo();
+    // Redraw what is open only if it changed and nobody is typing, choosing, listening or recording.
+    const busy = main.querySelector("textarea")?.value || main.querySelector(".live, .chosen")
+      || main.contains(document.activeElement) && document.activeElement.matches("input, select, textarea")
+      || [...document.querySelectorAll("audio")].some((a) => !a.paused);
+    if (redraw || snapshot() !== shown && !busy) drawMain();
   }
 
-  drawStory();
-  drawList();
+  // ---- Privacy ----
+
+  function privacy() {
+    const consent = h("p", {});
+    const box = h("details", { class: "privacy", ontoggle: draw }, h("summary", {}, "Privacy and deleting"), consent,
+      h("p", {}, `Recordings are kept on the computer that runs this app, and sent to Sarvam to be written down and translated. ${state.kid_name}'s practice recordings stay in the family. Anyone who has a link can use it, so share it with nobody else.`),
+      h("div", { class: "actions" },
+        h("button", { class: "danger", onclick: async (e) => {
+          if (await sure(`Delete everything: every recording, word, reply and link for ${elder} and ${state.kid_name}? This can't be undone, and it can't reach copies that Sarvam may keep.`, "Delete everything", "Keep everything")) {
+            try { await remove(base); location.href = "/"; } catch (error) { notice(error.message); }
+          }
+        } }, "Delete everything")));
+    function draw() {
+      consent.replaceChildren(...(state.consent_at ? [`${elder} agreed to be recorded on ${date(state.consent_at)}. `,
+        h("button", { class: "link", onclick: async (e) => { await act(e.currentTarget, "/consent", { yes: false }); draw(); } }, "Stop recording")]
+        : [`${elder} is not being recorded. Only ${elder} can start it again, by pressing green on their own phone.`]));
+    }
+    return box;
+  }
+
+  addEventListener("hashchange", route);
+  route();
   setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 4000);
 }
 
-const start = side === "n" ? elder : side === "c" ? call : side === "k" ? grandchild : setup;
+const start = { n: elder, c: call, k: grandchild, test: evidence }[side] ?? setup;
 start().catch((error) => app.replaceChildren(h("main", { class: "setup" },
   h("section", { class: "letter" }, h("h1", {}, error.message), h("button", { class: "primary", onclick: () => location.reload() }, "Try again")))));
