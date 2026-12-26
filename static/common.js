@@ -77,6 +77,8 @@ export const date = (iso) => new Date(iso).toLocaleDateString("en-IN", { day: "n
 export const day = (iso) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 export const sampleBar = () => h("p", { class: "practice" },
   "A sample family, just for you. This Nani is a Sarvam computer voice, and the captions are what Sarvam wrote, mistakes included. Your own voice is not recorded unless you agree to it.");
+// The bar scrolls away, so every card of the sample says it too.
+export const sampleMark = (state) => state.sample && h("p", { class: "sample" }, "Sample, spoken by a computer");
 export const practiceBar = () => h("p", { class: "practice" },
   "Practice mode: no Sarvam key found, so captions are samples and voices are a chime.");
 

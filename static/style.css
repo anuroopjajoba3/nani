@@ -70,6 +70,7 @@ dialog::backdrop { background: rgb(18 41 74 / .55); }
 .pitch h1 { font-size: clamp(2.4rem, 6vw, 4rem); letter-spacing: -.02em; }
 .pitch p { margin-top: 1.25rem; font-size: 1.2rem; max-width: 36ch; }
 .pitch .motto { font-size: 1.6rem; font-weight: 600; }
+.pitch .small { font-size: 1.0625rem; margin-top: 0; }
 .setup .letter h1 { font-size: 1.6rem; margin-bottom: 1.25rem; }
 .setup .secondary { margin: 1.25rem 0 .25rem; }
 form { display: grid; gap: 1.35rem; }
@@ -97,6 +98,9 @@ nav a[aria-current] { font-weight: 700; color: var(--ink); border-bottom-color: 
 .heading { padding-block: .75rem 1.5rem; }
 .heading h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); letter-spacing: -.015em; }
 .heading p { margin-top: .35rem; max-width: 62ch; }
+.tour { margin: .75rem 0 0; padding: 0; list-style: decimal inside; display: grid; gap: .4rem 2rem; }
+.tour li { border-left: 4px solid var(--yellow); padding-left: .9rem; }
+.tour .link { display: flex; min-height: 0; padding: 0; }
 .archive .from { font-size: .9375rem; }
 .desk { padding-bottom: 3rem; display: grid; gap: 2.5rem; align-items: start; }
 .main { min-width: 0; display: grid; gap: 1.75rem; scroll-margin-top: 1rem; }
@@ -228,6 +232,8 @@ blockquote p:first-child { font-size: 1.2rem; line-height: 1.7; }
 .report { display: grid; gap: 1rem; padding-bottom: 1.25rem; }
 .report > .link { justify-self: start; }
 .sample { background: var(--yellow); padding: .6rem .9rem; font-weight: 600; }
+.letter:has(> .sample) { padding-top: 2.25rem; }
+.letter > .sample { position: absolute; inset: 0 auto auto 0; padding: 0 .7rem; font-size: .8125rem; line-height: 1.25rem; border-radius: 4px 0; }
 .sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1.25rem 2rem; }
 .sides h4 { margin: 0 0 .3rem; font-size: 1.0625rem; }
 .transcript { font-size: 1.15rem; line-height: 1.75; }
@@ -297,6 +303,8 @@ tbody th { font-weight: 600; }
 @media (min-width: 861px) {
   .heading { display: flex; align-items: baseline; justify-content: space-between; gap: 2rem; }
   .heading h1 { flex: none; }
+  .heading:has(.tour) { display: block; }
+  .tour { grid-template-columns: repeat(3, 1fr); }
   .setup:has(.pitch) { grid-template-columns: 1.1fr 1fr; }
   .desk { grid-template-columns: minmax(0, 2.2fr) minmax(16rem, 1fr); }
 }

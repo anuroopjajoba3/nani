@@ -1,9 +1,9 @@
 import { live } from "./live.js";
 import { startRecording } from "./recorder.js";
-import { aiState, didSheSayIt, grandchildState, stageText, wordCard } from "./card.js";
+import { aiState, didSheSayIt, grandchildState, stageText, tour, wordCard } from "./card.js";
 import { evidence } from "./evidence.js";
 import { reportCard } from "./report.js";
-import { api, app, base, clip, clock, date, finish, h, hush, icon, mayRecordMe, notice, post, postAudio, practiceBar, remove, sampleBar, side, sound, sure, token } from "./common.js";
+import { api, app, base, clip, clock, date, finish, h, hush, icon, mayRecordMe, notice, post, postAudio, practiceBar, remove, sampleBar, sampleMark, side, sound, sure, token } from "./common.js";
 
 // ---- Setup ----
 
@@ -46,7 +46,7 @@ async function setup() {
       h("p", { class: "motto" }, "One teacher. Two students."),
       h("p", {}, "Your grandmother says an old word in a story. She explains it in her own voice. Then you learn to say it, and the AI is told to listen for it."),
       h("p", {}, "She only listens, talks and presses coloured buttons, in Telugu, Hindi, Tamil or Bengali."),
-      sample,
+      sample, h("p", { class: "small" }, "It takes a minute. Your voice isn't recorded unless you agree."),
       h("p", {}, h("a", { href: "/test" }, "How we test whether the AI learns"))),
     h("section", { class: "letter" }, form))].filter(Boolean));
 }
@@ -465,7 +465,8 @@ async function grandchild() {
   function draw() {
     tabs.forEach((tab, i) => { if ((i === 0) === (view === "words")) tab.setAttribute("aria-current", "page"); else tab.removeAttribute("aria-current"); });
     heading.replaceChildren(...(view === "words"
-      ? [h("h1", {}, "One teacher. Two students."), h("p", {}, `${elder} teaches a word. ${state.kid_name} learns to say it. Sarvam's AI is told to listen for it.`)]
+      ? [h("h1", {}, "One teacher. Two students."), state.sample && currentWord()?.stage === "approved" ? tour(currentWord(), context())
+        : h("p", {}, `${elder} teaches a word. ${state.kid_name} learns to say it. Sarvam's AI is told to listen for it.`)]
       : [h("h1", {}, `${elder}'s stories`)]));
     listTitle.textContent = view === "words" ? `All of ${elder}'s words` : "All stories";
     search.placeholder = view === "words" ? "Search a word or a meaning" : "Search words, topics, questions";
@@ -570,7 +571,7 @@ async function grandchild() {
       if (!report.open || report.childElementCount > 1) return;
       try { report.append(await reportCard(s, state)); } catch (e) { notice(e.message); }
     } }, h("summary", {}, "The AI's report card"));
-    main.replaceChildren(...[h("article", { class: "letter story" },
+    main.replaceChildren(...[h("article", { class: "letter story" }, sampleMark(state),
       h("div", { class: "postmark", "aria-hidden": "true" }, new Date(s.created).toLocaleDateString("en-IN", { day: "2-digit", month: "short" })),
       s.question && h("p", { class: "from" }, s.question_kind === "kid" ? "You said: " : "Asked: ", s.question),
       h("h2", {}, s.title || `A new story from ${elder}`),

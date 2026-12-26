@@ -1,7 +1,7 @@
 // One word: the teacher who gave it, and how far each of her two students has got. Everything here is read from what
 // really happened. Nothing is scored.
 import { startRecording } from "./recorder.js";
-import { base, clip, clock, date, day, h, icon, mayRecordMe, notice, post, postAudio, remove, sound, story, sure } from "./common.js";
+import { base, clip, clock, date, day, h, icon, mayRecordMe, notice, post, postAudio, remove, sampleMark, sound, story, sure } from "./common.js";
 
 const PUNCTUATION = /[\s.,;:?!।"'“”]+$/;
 
@@ -45,6 +45,16 @@ export function didSheSayIt(w, t, { state, act }) {
       h("button", { class: "secondary", onclick: mark(false) }, "No")));
 }
 
+// The whole idea in a minute, for somebody who looks around in the sample family.
+export function tour(w, { state }) {
+  const elder = state.elder_name;
+  const show = (page) => () => document.querySelector(page)?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  return h("ol", { class: "tour" },
+    h("li", {}, h("b", {}, `${elder} teaches a word.`), sound(`Hear ${elder} explain it`, story(w.answer_id))),
+    h("li", {}, h("b", {}, "You learn to say it."), h("button", { class: "link", onclick: show(".page") }, "Try it yourself")),
+    h("li", {}, h("b", {}, "Sarvam's AI is tested on it."), h("button", { class: "link", onclick: show(".page + .page") }, "Mark what it heard")));
+}
+
 export function wordCard(w, ctx) {
   const { state, act } = ctx, elder = state.elder_name, approved = w.stage === "approved";
   return h("div", { class: "lesson" }, teacher(w, ctx),
@@ -79,7 +89,7 @@ function headword(word, language) {
 
 function teacher(w, ctx) {
   const { state } = ctx, elder = state.elder_name, approved = w.stage === "approved";
-  return h("article", { class: "letter word-letter" },
+  return h("article", { class: "letter word-letter" }, sampleMark(state),
     approved
       ? h("div", { class: `postmark${ctx.justApproved === w.id ? " stamping" : ""}` }, h("span", {}, "Approved"), h("b", {}, day(w.approved_at)))
       : h("div", { class: "no-stamp" }, w.stage === "found" ? "Not taught yet" : `Waiting for ${elder}`),
