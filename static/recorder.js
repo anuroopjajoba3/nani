@@ -3,6 +3,9 @@ import { stayAwake } from "./common.js";
 
 const RATE = 16000;
 export const MAX_SECONDS = 135;
+// Fetched when the page opens, so that somebody can still be recorded if the connection is gone by then.
+const TAP = "/static/recorder-worklet.js";
+const early = fetch(TAP).then((r) => r.blob()).then((code) => URL.createObjectURL(code)).catch(() => TAP);
 
 export async function startRecording({ onLevel, onTime, onLimit }) {
   const stream = await navigator.mediaDevices.getUserMedia({
@@ -17,7 +20,7 @@ export async function startRecording({ onLevel, onTime, onLimit }) {
   const chunks = [];
   let length = 0, stopped = false;
   try {
-    await context.audioWorklet.addModule("/static/recorder-worklet.js");
+    await context.audioWorklet.addModule(await early).catch(() => context.audioWorklet.addModule(TAP));
     await context.resume();
   } catch (error) {
     close();

@@ -61,13 +61,13 @@ def mark(browser):
 
 def obstacle(family, is_elder, browser, now):
     """Why recording the elder cannot start again here and now, whatever anybody answers. None if it can."""
-    elder = family["elder_name"]
+    elder, more = family["elder_name"], " To go on trying, open a new sample family on the first page." if family["sample"] else ""
     if family["stopped_by"] == "page" and not is_elder:
-        return f"{elder} stopped the recording on their own page. Only {elder} can start it again, on that same page and phone."
+        return f"{elder} stopped the recording on their own page. Only {elder} can start it again, on that same page and phone.{more}"
     if family["stopped_by"] == "page" and mark(browser) != family["stopped_browser"]:
-        return f"{elder} stopped the recording on another phone or browser. It can only be started again there."
+        return f"{elder} stopped the recording on another phone or browser. It can only be started again there.{more}"
     if family["stopped_by"] == "call" and ago(family["stopped_at"], now) < NO_HOLDS:
-        return f"{elder} said no on a call. That holds for the rest of the day, so ask again another day."
+        return f"{elder} said no on a call. That holds for the rest of the day, so ask again another day.{more}"
     return None
 
 

@@ -144,8 +144,15 @@ async function elder() {
 
   // Nothing is recorded until she has heard what happens to her voice and said yes. She can come back to this question
   // whenever she likes, and a no stops everything.
-  function askConsent() {
+  async function askConsent() {
     const tell = () => speak(guide("consent"));
+    show(h("span", { class: "disc sending" }, icon("play")));
+    // She may not be able to read it. So if it can't be heard, there is no question and no answer.
+    try { await clip(guide("consent")); } catch {
+      await load().catch(() => {});
+      return show(h("p", {}, `For the family: ${state.elder_name} can't be asked just now, because the question can't be read aloud. ${state.paused ?? "Check the connection, then try again."}`),
+        button("again", "retry", state.guide.fail, askConsent));
+    }
     show(state.sample && h("p", { class: "visitor" }, `For visitors: this is ${state.elder_name}'s page, and it speaks ${state.language_name}. It asks if what you say here may be kept in this sample family and sent to Sarvam to be written down. Green is yes, and then your own voice is recorded. Yellow is no.`),
       h("p", {}, state.guide.consent), again(tell), yesOrNo(async (yes) => {
         if (!await deliver(() => post(`${base}/consent`, { yes }).then(load))) return;

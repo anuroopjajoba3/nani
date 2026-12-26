@@ -205,6 +205,13 @@ def test_a_spoken_no_holds_for_the_rest_of_the_day(app, client, new_family):  # 
     assert says(client, kid, True, on_call=True) == 200 and client.get(kid).json()["consent_how"] == "call"
 
 
+def test_a_no_in_the_sample_says_how_a_visitor_can_go_on(client, new_family):  # noqa: F811
+    for link, sample in ((client.post("/api/sample").json()["kid_link"], True), (new_family()[0], False)):
+        kid = f"/api/f/{link.split('/')[-1]}"
+        assert says(client, kid, False, on_call=True) == 200
+        assert ("open a new sample family" in client.get(kid).json()["obstacle"]) is sample
+
+
 def test_a_no_on_her_page_is_stronger_than_one_on_a_call(app, client, new_family):  # noqa: F811
     kid, elder = new_family()
     says(client, kid, False, on_call=True)

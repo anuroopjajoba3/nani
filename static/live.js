@@ -39,7 +39,7 @@ export async function live() {
     speaking = true;
     document.body.classList.add("speaking");
     drawTurn();
-    let heard;
+    let heard, all = true;
     while (queue.length) {
       const next = queue.shift();
       let whole = true;
@@ -52,6 +52,7 @@ export async function live() {
         } catch (error) { console.warn("Could not play", error); whole = false; }
         if (url.startsWith("blob:")) URL.revokeObjectURL(url);
       }
+      all &&= whole;
       if (next.question) heard = whole ? next.question : null;
       if (next.question && !whole && on) notice("The question could not be played. Ask again.");
     }
@@ -59,6 +60,7 @@ export async function live() {
     speaking = false;
     document.body.classList.remove("speaking");
     if (on) take("elder", heard); // whatever was said aloud was for the elder, so now they answer
+    return all;
   }
   const say = (text) => { status.textContent = text; };
   const blob = (data) => URL.createObjectURL(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: "audio/wav" }));
@@ -128,13 +130,21 @@ export async function live() {
         before();
       } catch (error) { notice(error.message); }
     };
+    // Only what they have heard to the end can be answered.
+    const ask = async () => {
+      try {
+        const sound = await fetch(`${base}/guide/consent_call`);
+        if (!sound.ok) throw new Error((await sound.json()).detail);
+        if (await speak([URL.createObjectURL(await sound.blob())]) === false) throw new Error("The question could not be played. Ask again.");
+        answers.hidden = false;
+      } catch (error) { notice(error.message); }
+    };
     const answers = h("div", { class: "actions", hidden: true },
       h("button", { class: "primary", onclick: () => answer(true) }, `${elder} said yes`),
       h("button", { class: "secondary", onclick: () => answer(false) }, `${elder} said no`));
     return h("div", { class: "agree" },
       h("p", {}, `The first time, ${elder} has to agree. Once ${elder} has picked up, play this. It says in ${language} that the talk is kept for you and sent to Sarvam to be written down, and asks for a yes or no.`),
-      h("button", { class: "secondary", onclick: async () => { await speak([`${base}/guide/consent_call`]); answers.hidden = false; } }, icon("play"), `Ask ${elder}`),
-      answers);
+      h("button", { class: "secondary", onclick: ask }, icon("play"), `Ask ${elder}`), answers);
   }
 
   // ---- The microphone ----
