@@ -33,6 +33,14 @@ class SaidAgain(Exception):
     """The next connection has heard the same sentence, and there it counts."""
 
 
+class Elsewhere(HTTPException):
+    """Another connection has taken over. What this one heard after second void_after of its sound counts there."""
+
+    def __init__(self, void_after):
+        super().__init__(409, "The call goes on in another window.")
+        self.void_after = float("inf") if void_after is None else void_after
+
+
 def before(now, seconds):
     return (datetime.fromisoformat(now) - timedelta(seconds=seconds)).isoformat(timespec="seconds")
 
@@ -63,6 +71,15 @@ def begin(nani, family):
     return number, lasted, json.loads(asking) if asking else None, kept
 
 
+def leave_to_the_next(con, family, number, after):
+    """What connection number heard after that second of its sound counts on the next one. Gives back the sounds to remove."""
+    con.execute("UPDATE calls SET void_after=? WHERE id=? AND family_id=?", (after, number, family["id"]))
+    rows = con.execute("SELECT id, audio FROM call_lines WHERE call_id=? AND family_id=? AND until>?", (number, family["id"], after)).fetchall()
+    for row in rows:
+        con.execute("DELETE FROM call_lines WHERE id=?", (row["id"],))
+    return [row["audio"] for row in rows]
+
+
 def take_over(nani, family, number, follows=None, after=None):
     """The page uses this connection now, so any older one of the family ends itself.
 
@@ -76,10 +93,16 @@ def take_over(nani, family, number, follows=None, after=None):
         con.execute("UPDATE calls SET ended=? WHERE family_id=? AND id<? AND ended IS NULL", (nani.now(), family["id"], number))
         con.execute("UPDATE calls SET used=1 WHERE id=?", (number,))
         if type(follows) is int and 0 < follows < number and type(after) in (int, float):
-            con.execute("UPDATE calls SET void_after=? WHERE id=? AND family_id=?", (after, follows, family["id"]))
-            for row in con.execute("SELECT id, audio FROM call_lines WHERE call_id=? AND family_id=? AND until>?", (follows, family["id"], after)).fetchall():
-                con.execute("DELETE FROM call_lines WHERE id=?", (row["id"],))
-                files.append(row["audio"])
+            files = leave_to_the_next(con, family, follows, after)
+    nani.remove_audio(files)
+
+
+def hand_over(nani, family, number, after):
+    """The same from the other side: the page has told this connection as well from where on the next one counts, and
+    nobody knows which of the two hears it first."""
+    with nani.db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        files = leave_to_the_next(con, family, number, after)
     nani.remove_audio(files)
 
 
@@ -88,9 +111,9 @@ def alive(nani, family, number):
     with nani.db() as con:
         nani.consent.check(con, family["id"], "elder", "kid")
         con.execute("UPDATE calls SET seen=? WHERE id=?", (nani.now(), number))
-        ended = con.execute("SELECT ended FROM calls WHERE id=?", (number,)).fetchone()["ended"]
-    if ended:
-        raise HTTPException(409, "The call goes on in another window.")
+        call = con.execute("SELECT ended, void_after FROM calls WHERE id=?", (number,)).fetchone()
+    if call["ended"]:
+        raise Elsewhere(call["void_after"])
 
 
 def end(nani, number):
@@ -156,19 +179,20 @@ def forget_all(con, family_id):
 
 # ---- Making stories of them ----
 
-def to_stories(nani, family, number=None, everything=True):
+def to_stories(nani, family, number=None, everything=True, sure=False):
     """Make stories of what she said on connection number, and on any that broke. Gives back their numbers.
 
     Each story is saved in one step with taking its sentences away, so none is used twice, whoever else is at it. Without
     everything, those of this connection that are still being translated wait for the next time. And while the page is just
-    opening another connection, all of them wait, because some may count there and not here, see take_over.
+    opening another connection, all of them wait, because some may count there and not here, see take_over. Those of this
+    connection need not, if the page has said where it ends, so that we are sure.
     """
     dead = before(nani.now(), DEAD_AFTER)
     with nani.db() as con:
         rows = [dict(r) for r in con.execute(
-            "SELECT l.* FROM call_lines l JOIN calls c ON c.id = l.call_id WHERE l.family_id=? AND (l.call_id=? OR c.seen<?) AND NOT EXISTS "
-            "(SELECT 1 FROM calls n WHERE n.family_id=c.family_id AND n.id>c.id AND n.used=0 AND n.ended IS NULL AND n.seen>=?) ORDER BY l.id",
-            (family["id"], number, dead, dead))]
+            "SELECT l.* FROM call_lines l JOIN calls c ON c.id = l.call_id WHERE l.family_id=? AND (l.call_id=? OR (l.call_id=? OR c.seen<?) AND NOT EXISTS "
+            "(SELECT 1 FROM calls n WHERE n.family_id=c.family_id AND n.id>c.id AND n.used=0 AND n.ended IS NULL AND n.seen>=?)) ORDER BY l.id",
+            (family["id"], number if sure else None, number, dead, dead))]
     rows = [r for r in rows if everything or r["call_id"] != number or r["english"] is not None]
     stories = []
     # First what she told, because a word that she explained afterwards has to be there by then.

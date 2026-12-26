@@ -156,8 +156,11 @@ class LiveCall:
             self.stop(e)
         except WebSocketDisconnect:
             self.open = False
+        except asyncio.CancelledError:  # a server may cancel everything the moment the page is gone, or when it is shut down
+            self.open = False
+            raise
         finally:
-            with CancelScope(shield=True):  # a server may cancel everything the moment the page is gone
+            with CancelScope(shield=True):
                 await self.finish(ear, written)
                 watching.cancel()
 
@@ -181,6 +184,8 @@ class LiveCall:
         while self.jobs and time.monotonic() < ends:
             await asyncio.wait(set(self.jobs), timeout=ends - time.monotonic())
         try:
+            if self.hung_up and self.void_after < float("inf"):
+                await thread(calls.hand_over, self.nani, self.family, self.number, self.void_after)
             await self.save(everything=True)
             if self.hung_up:
                 await thread(calls.note_question, self.nani, self.number, None)
@@ -193,6 +198,8 @@ class LiveCall:
         try:
             await thread(calls.alive, self.nani, self.family, self.number)
         except HTTPException as e:
+            if isinstance(e, calls.Elsewhere):  # the page says so too, but this may come first
+                self.void_after = min(self.void_after, e.void_after)
             self.stop(e)
 
     async def watch(self):
@@ -497,6 +504,9 @@ class LiveCall:
         """Ask her about a word she has just used. What she says next is her explanation."""
         key = lexicon.key(word)
         item = self.words.get(key) or await thread(self.from_before, word)
+        if not item and INDIAN.search(word):  # its connection may have broken off before it could save anything
+            await self.tell_saved(await thread(calls.to_stories, self.nani, self.family))
+            item = await thread(self.from_before, word)
         if not item:
             if INDIAN.search(word):
                 await self.send("problem", text="That part of the call is still being saved. Ask again in a moment.")
@@ -563,6 +573,8 @@ class LiveCall:
             if not everything:
                 self.asking = None
                 await self.note_question()
-            stories = await thread(calls.to_stories, self.nani, self.family, self.number, everything)
-            if stories:
-                await self.send("saved", stories=stories)
+            await self.tell_saved(await thread(calls.to_stories, self.nani, self.family, self.number, everything, self.hung_up))
+
+    async def tell_saved(self, stories):
+        if stories:
+            await self.send("saved", stories=stories)

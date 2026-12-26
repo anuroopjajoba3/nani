@@ -137,13 +137,15 @@ def test_a_line_that_comes_back_to_life_does_not_double_what_was_said_again(app,
 def test_a_page_cannot_reach_into_the_call_of_another_family(client, family, sarvam_, ring, told):  # noqa: F811
     with ring() as socket, client.websocket_connect(f"{family('te-IN')[0]}/live") as other:
         page, stranger = begun(socket, sarvam_), Page(other, sarvam_.sentences)
-        stranger.until("ready")
-        stranger.tell(follows=page.ready["call"], after=0)
-        stranger.end()
         page.say(FIRST)
         page.until("translated")
+        stranger.until("ready")
+        stranger.tell(follows=page.ready["call"], after=0)  # neither what is kept already
+        stranger.end()
+        page.say(SECOND)  # nor what comes afterwards
+        page.until("translated")
         page.end()
-    assert told == [[FIRST]]
+    assert told == [[FIRST, SECOND]]
 
 
 def test_the_times_that_the_page_gets_are_those_of_its_own_sound(sarvam_, ring):  # noqa: F811
@@ -167,6 +169,20 @@ def test_a_page_that_is_gone_leaves_what_was_finished(app, client, sarvam_, ring
     until(lambda: told)
     assert told == [[FIRST]]  # the other one is said again if the page comes back
     assert look(app, "SELECT count(*) FROM call_lines") == [(0,)] and look(app, "SELECT count(*) FROM calls WHERE ended IS NULL") == [(0,)]
+
+
+def test_a_server_that_gives_up_a_call_does_not_keep_half_a_sentence(sarvam_, ring, told, monkeypatch):  # noqa: F811
+    """Some servers cancel everything when the page is gone, before the app has heard that it is."""
+    with ring() as socket:
+        page = begun(socket, sarvam_)
+        page.say(FIRST)
+        page.until("translated")
+        monkeypatch.setattr(sarvam, "HURRY", 1)  # so that the rest of the next one is still on its way
+        before = sarvam_.lines[0]["sound"]
+        page.say(SECOND, more=True)
+        until(lambda: sarvam_.lines[0]["sound"] > before)
+    until(lambda: told)
+    assert told == [[FIRST]]
 
 
 def test_a_page_that_goes_silent_is_gone(sarvam_, ring, told, monkeypatch):  # noqa: F811
@@ -300,7 +316,11 @@ def test_the_page_is_told_in_time_to_open_the_next_connection(sarvam_, ring, qui
             fresh.end()
 
 
-def test_a_sentence_in_the_middle_of_a_move_counts_only_on_the_next_connection(app, sarvam_, ring, told):  # noqa: F811
+@pytest.mark.parametrize("first", ["the page", "the database"])
+def test_a_sentence_in_the_middle_of_a_move_counts_only_on_the_next_connection(app, sarvam_, ring, told, monkeypatch, first):  # noqa: F811
+    """The old connection may learn from either of them that it is over."""
+    if first == "the database":
+        monkeypatch.setattr(live, "LOOK_EVERY", 0.05)
     with ring() as socket:
         old = begun(socket, sarvam_)
         old.say(FIRST)
@@ -312,13 +332,58 @@ def test_a_sentence_in_the_middle_of_a_move_counts_only_on_the_next_connection(a
             new.until("ready")
             new.tell(follows=old.ready["call"], after=end)
             new.turn("elder")
-            old.tell(end=True, after=end)
-            old.until("ended", "stopped")  # whether it first hears it from the page or from the database
+            if first == "the page":
+                old.tell(end=True, after=end)
+            old.until("ended", "stopped")
             new.say(SECOND)  # from its beginning
             new.until("translated")
             new.end()
     assert [m["text"] for m in old.seen if m["type"] == "line"] == [FIRST]
     assert told == [[FIRST], [SECOND]] and len(sounds(app)) == 2
+
+
+def test_a_connection_that_ends_before_the_next_one_has_taken_over_saves_what_it_heard(app, sarvam_, ring, told):  # noqa: F811
+    """The page tells both at the same moment, and nobody knows which of them hears it first."""
+    with ring() as socket:
+        old = begun(socket, sarvam_)
+        old.say(FIRST)
+        end = old.until("line")["until"]
+        old.until("translated")
+        old.say(SECOND)
+        old.until("translated")  # the page has not been told yet that this one is finished too, so it says it again
+        with ring() as second:
+            new = Page(second, sarvam_.sentences)
+            new.until("ready")
+            old.tell(end=True, after=end)
+            old.until("ended")
+            assert told == [[FIRST]]
+            new.tell(follows=old.ready["call"], after=end)
+            new.turn("elder")
+            new.say(SECOND)
+            new.until("translated")
+            new.end()
+    assert told == [[FIRST], [SECOND]] and len(sounds(app)) == 2 and look(app, "SELECT count(*) FROM call_lines") == [(0,)]
+
+
+def test_a_word_from_a_connection_that_broke_can_soon_be_asked_about(app, sarvam_, ring, monkeypatch):  # noqa: F811
+    async def dies(*_):
+        pass
+    with monkeypatch.context() as broken:
+        broken.setattr(live.LiveCall, "finish", dies)
+        broken.setattr(calls, "end", lambda *_: None)
+        with ring() as socket:
+            page = begun(socket, sarvam_)
+            page.say(f"మా పెళ్ళికి {OX} వచ్చింది.")
+            page.until("word")
+    with ring() as socket:
+        page = begun(socket, sarvam_)
+        page.tell(ask=OX)
+        assert "still being saved" in page.until("problem")["text"]  # its server may be alive
+        with app.db() as con:
+            con.execute("UPDATE calls SET seen=? WHERE id=?", (calls.before(app.now(), calls.DEAD_AFTER + 1), page.ready["call"] - 1))
+        page.tell(ask=OX)
+        assert page.until("saved")["stories"] and page.until("voice")["question"]
+        page.end()
 
 
 def test_nobody_is_interrupted_for_it_unless_time_is_running_out(sarvam_, ring, quick, monkeypatch):  # noqa: F811
