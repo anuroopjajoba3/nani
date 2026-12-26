@@ -33,6 +33,7 @@ if isinstance(ai, Practice):
     DATA /= "practice"  # sample captions must never end up in a real family's archive
 AUDIO = DATA / "audio"
 AUDIO.mkdir(parents=True, exist_ok=True)
+store.keep_out_of_icloud(DATA)
 EXPERIMENT = ROOT / "experiment"
 MAX_UPLOAD = 7 * 1024 * 1024  # 3 minutes of 16 kHz mono is under 6 MB
 MAX_TRY = 15  # seconds, for one word

@@ -1,8 +1,17 @@
 """The database: its tables, how an older file is brought up to date, and what is read back about a family's words."""
 import json
+import subprocess
+import sys
 from collections import defaultdict
 
 import lexicon
+
+
+def keep_out_of_icloud(folder):
+    """A Mac can copy everything on its Desktop to iCloud. With this label on a folder, it leaves out all that is inside."""
+    if sys.platform == "darwin":
+        subprocess.run(["/usr/bin/xattr", "-w", "com.apple.fileprovider.ignore#P", "1", str(folder)])
+
 
 SCHEMA = """
     CREATE TABLE IF NOT EXISTS families (

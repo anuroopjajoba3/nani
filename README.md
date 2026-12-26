@@ -169,6 +169,7 @@ Recordings longer than 28 seconds are cut at natural pauses, because Sarvam take
 - Nobody is recorded until the elder has heard, in their own language, what happens to the recordings, and pressed green on their own phone. Either of them can stop it. Only the elder can start it again.
 - Recordings stay in `data/` and are sent to Sarvam to be written down and translated. The grandchild's recordings of a practised word are never sent.
 - Deleting a recording, a word or the whole family removes it from the disk and the database. It can't reach copies that Sarvam may keep.
+- A Mac may copy everything on its Desktop to iCloud. The app tells it to leave `data/` out.
 - `data/`, `.env` and audio files stay out of git. The experiment writes only counts and fingerprints outside `data/`.
 - Each family gets two secret links, one for each person. Anyone who has a link can use it.
 

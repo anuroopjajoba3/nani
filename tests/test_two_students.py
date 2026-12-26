@@ -4,6 +4,7 @@ A stand-in plays Sarvam, so nothing is sent. It mishears రోలు, a stone m
 """
 import json
 import sqlite3
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -460,6 +461,12 @@ def test_no_family_hears_from_another(nani, client, family):  # noqa: F811
 
 
 # ---- Consent, deleting and older files ----
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only a Mac copies its Desktop to iCloud")
+def test_a_familys_recordings_stay_out_of_icloud(app):  # noqa: F811
+    label = subprocess.run(["xattr", "-p", "com.apple.fileprovider.ignore#P", str(app.DATA)], capture_output=True, text=True)
+    assert label.stdout.strip() == "1"
+
 
 def test_nobody_is_recorded_before_they_agree(nani, app, client, monkeypatch):  # noqa: F811
     assert client.post(f"{nani.kid}/consent", json={"yes": False}).status_code == 200  # either of them can stop it

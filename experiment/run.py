@@ -17,7 +17,6 @@ import os
 import random
 import re
 import struct
-import subprocess
 import sys
 import threading
 import wave
@@ -28,6 +27,7 @@ from pathlib import Path
 
 import lexicon
 from sarvam import RUPEES_A_MINUTE, Practice, SarvamError, connect, load_env
+from store import keep_out_of_icloud
 
 HERE = Path(__file__).parent
 FROZEN, RESULTS = HERE / "frozen.json", HERE / "results"
@@ -53,12 +53,6 @@ class Problem(Exception):
 
 def folder(name):
     return Path(os.environ.get("NANI_DATA", HERE.parent / "data")) / "experiment" / name
-
-
-def keep_out_of_icloud(path):
-    """A Mac can copy everything on its Desktop to iCloud. With this label on a folder, it leaves out all that is inside."""
-    if sys.platform == "darwin":
-        subprocess.run(["xattr", "-w", "com.apple.fileprovider.ignore#P", "1", str(path)], check=True)
 
 
 class Row(dict):
