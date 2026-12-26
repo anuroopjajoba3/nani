@@ -15,7 +15,7 @@ Do these in order. The runner refuses a real voice until 2 and 4 are done.
    - We're making an app that keeps the words families use. We want to test whether a computer can write yours.
    - We'll record about 25 short sentences.
    - We send them to a company called Sarvam, whose computer writes down what you say. We have told it not to train on them, but we can't delete copies it may keep.
-   - Only our team and the person who writes the sentences down will listen. Nothing goes on the internet or into our video.
+   - Apart from Sarvam, only our team and the person who writes the sentences down will have them. We won't post them anywhere or use them in our video.
    - You can stop at any time, and we'll delete everything we have if you ask.
 
    Then ask, "Is that all right?" Record your question and their answer. Unless it is a clear yes, stop here. The date goes in `speakers.csv` in step 6.
