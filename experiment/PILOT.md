@@ -8,25 +8,29 @@ You need one elder, a fluent speaker of their language who can write it, a phone
 
 Do these in order. The runner refuses a real voice until 2 and 4 are done.
 
-1. **Switch off training.** By default, Sarvam uses what you send to train its models ([privacy policy](https://www.sarvam.ai/privacy-policy)). Opt out in the settings of your Sarvam account. It only covers what you send afterwards, so do this first.
-2. Write `SARVAM_TRAINING_OFF=yes` in `.env`.
+1. **Change two settings in the Sarvam account.** Only its Owner can. They only cover what you send afterwards, so do this first.
+   - **Settings → Organisation → General:** switch off **Model training** ([Sarvam's FAQ](https://docs.sarvam.ai/api/platform/faq)). Otherwise its [privacy policy](https://www.sarvam.ai/privacy-policy) lets it train on what you send.
+   - **Settings → Workspace → Data policy:** under Product overrides, turn on **Model APIs** and pick **No retention** ([Sarvam's guide](https://docs.sarvam.ai/api/platform/data-retention)). Until someone picks a period, Sarvam keeps everything.
+2. Write `SARVAM_TRAINING_OFF=yes` and `SARVAM_NO_RETENTION=yes` in `.env`.
 3. **Choose an elder who can decide for themselves.** If they might not follow or remember what they agreed to, choose someone else.
 4. **Ask them**, in their own language. Say all of this in your own words:
    - We're making an app that keeps the words families use. We want to test whether a computer can write yours.
    - We'll record about 25 short sentences.
-   - We send them to a company called Sarvam, whose computer writes down what you say. We have told it not to train on them, but we can't delete copies it may keep.
+   - We send them to a company called Sarvam, whose computer writes down what you say. We have set it not to keep them and not to learn from them, but we can't check that ourselves.
    - Apart from Sarvam, only our team and the person who writes the sentences down will have them. We won't post them anywhere or use them in our video.
    - You can stop at any time, and we'll delete everything we have if you ask.
 
    Then ask, "Is that all right?" Record your question and their answer. Unless it is a clear yes, stop here. The date goes in `speakers.csv` in step 6.
 
-Make the folder. It is private, because git ignores everything in `data/`:
+Make the folder. It is private: git ignores everything in `data/`, and a Mac leaves it out of iCloud.
 
 ```bash
 .venv/bin/python -m experiment.run pilot --init
 ```
 
 Keep the recorded yes in `data/experiment/pilot/consent/`. It is never sent.
+
+**Keep their words out of AI chats too.** They agreed to Sarvam and to nobody else, so don't paste the words or sentences into a chat, or let an AI open this folder. What the commands print is safe to share. It has counts, file names and row numbers, and never a word.
 
 ## 2. Choose 20 words
 
@@ -65,7 +69,7 @@ Name the files `s01` to `s20`, and `x01` to `x05` for the five without a family 
 **iPhone, Voice Memos:** AirDrop them to the Mac, put them in `Downloads/pilot`, name them there, and convert them all at once:
 
 ```bash
-for f in ~/Downloads/pilot/*.m4a; do afconvert -f WAVE -d LEI16@16000 -c 1 "$f" "data/experiment/pilot/audio/$(basename "${f%.m4a}").wav"; done
+for f in ~/Downloads/pilot/*; do afconvert -f WAVE -d LEI16@16000 -c 1 "$f" "data/experiment/pilot/audio/$(basename "${f%.*}").wav"; done
 ```
 
 **WhatsApp voice notes:** save them on the Mac and put them in `data/experiment/pilot/audio/` as they are.
@@ -76,7 +80,7 @@ The fluent speaker listens to each recording and writes it word for word, **befo
 
 ## 6. Fill in the three tables
 
-They are in `data/experiment/pilot/`. Use a text editor, or a spreadsheet on this Mac that saves as "CSV UTF-8". Don't use an online one, because the words are private.
+They are in `data/experiment/pilot/`, and Excel opens them. Save each one with File → Save As, in the same folder, in the format **CSV UTF-8 (Comma delimited)**. A plain CSV loses the letters. Excel may turn the date into 12/26/26, which is fine. Don't use OneDrive or an online spreadsheet, because the words are private.
 
 **`speakers.csv`** has the date they said yes. Write `e1`, never a name. The languages are `te-IN`, `hi-IN`, `ta-IN` and `bn-IN`.
 
@@ -107,7 +111,7 @@ x01.wav,e1,,మా మామయ్య రోడ్డులో పచ్చడ�
 
 ## 7. Check, then send
 
-This sends nothing. It names any file or row that is wrong, or else shows the price. For 25 recordings of five seconds that is about ₹3.06, or ₹3.61 with GST.
+This sends nothing. It names the first file or row that is wrong, or else shows the price. For 25 recordings of five seconds that is about ₹3.06, or ₹3.61 with GST.
 
 ```bash
 .venv/bin/python -m experiment.run pilot
@@ -138,6 +142,6 @@ Then look at `false_insertions`, once for each way of listening. It says in how 
 
 ## 9. Afterwards
 
-- If the elder changes their mind, delete `data/experiment/pilot` that day. Copies that Sarvam may keep are out of our reach. Its privacy policy says how to write to them.
+- If the elder changes their mind, delete everything that day: `data/experiment/pilot`, `Downloads/pilot`, the recordings on the phone (Voice Memos also keeps them under Recently Deleted) and any voice notes in WhatsApp. Then empty the Trash. Sarvam's privacy policy says how to ask it to delete anything it still has.
 - Don't send the recordings or the tables to anyone, and don't put them in a shared drive.
 - For Sunday you need two elders, each with ten new words, and a yes from both. Three sentences for each word are much better than two.
