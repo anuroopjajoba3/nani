@@ -109,6 +109,12 @@ export async function mayRecordMe(state) {
 
 // ---- Sound ----
 
+// Keeps the screen on while somebody is talking, because a phone that locks itself would cut them off. Gives back how to end it.
+export function stayAwake() {
+  const lock = navigator.wakeLock?.request("screen").catch(() => null);
+  return () => lock?.then((l) => l?.release());
+}
+
 // One audio element for all the short clips, because a phone keeps trusting an element that was once tapped.
 const speaker = h("audio", { id: "speaker" });
 document.body.append(speaker);

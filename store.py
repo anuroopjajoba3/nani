@@ -73,6 +73,24 @@ SCHEMA = """
         vocabulary_id INTEGER REFERENCES vocabularies(id),
         verdict TEXT,                    -- the elder's 'yes' or 'again', or what a person heard: 'said' or 'not said'
         verdict_by TEXT, verdict_at TEXT, created TEXT NOT NULL);
+    -- One row for each connection of a live call. A call can take several of them. See calls.py.
+    CREATE TABLE IF NOT EXISTS calls (
+        id INTEGER PRIMARY KEY, family_id INTEGER NOT NULL REFERENCES families(id),
+        visitor TEXT,                    -- stands for an internet address, for one day only. See budget.py
+        began TEXT NOT NULL,             -- when the call began, which may be on an earlier connection
+        opened TEXT NOT NULL, seen TEXT NOT NULL, ended TEXT,  -- this connection: its beginning, last sign of life and end
+        until REAL,                      -- the second of the page's sound at which the last sentence that was kept ended
+        used INTEGER NOT NULL DEFAULT 0, -- 1: the page has gone over to this connection
+        void_after REAL,                 -- what is said after this second counts on the next connection
+        asking TEXT);                    -- the old word that she is being asked about
+    -- What she says on a call, each sentence with its own sound. It moves into a story, at the latest when the call ends.
+    CREATE TABLE IF NOT EXISTS call_lines (
+        id INTEGER PRIMARY KEY, family_id INTEGER NOT NULL REFERENCES families(id),
+        call_id INTEGER NOT NULL REFERENCES calls(id), audio TEXT NOT NULL, native TEXT NOT NULL, words TEXT NOT NULL,
+        english TEXT, found TEXT,        -- its translation, and the old words in it. NULL until that was tried
+        about TEXT, question TEXT,       -- the word that she is explaining, and the sound of the question
+        until REAL NOT NULL,             -- the second of the page's sound at which it ended
+        created TEXT NOT NULL);
 """
 
 # What was asked of Sarvam so far, and the ceiling for it. See budget.py. It says nothing about anybody: a family is only
@@ -96,7 +114,8 @@ ADDED = {
         "kid_consent_at": "TEXT",  # when the grandchild agreed to their own voice being recorded
     },
     "stories": {"claimed_at": "TEXT",  # when the work on its captions last began
-                "attempts": "INTEGER NOT NULL DEFAULT 0"},  # how often it began by itself, because each time costs money
+                "attempts": "INTEGER NOT NULL DEFAULT 0",  # how often it began by itself, because each time costs money
+                "upload": "TEXT"},  # the number that the page gave this recording, so that one sent twice is kept once
     "prompts": {
         "about": "INTEGER",  # the word, spelling or try that the question is about
         # Her yes or no to it. On a call, answer_heard is what she said, and the grandchild confirmed that it was her.
@@ -269,13 +288,13 @@ def delete_story(con, story):
 
 
 def delete_family(con, family_id):
-    files = [r["audio"] for table in ("stories", "prompts") for r in con.execute(
+    files = [r["audio"] for table in ("stories", "prompts", "call_lines") for r in con.execute(
         f"SELECT audio FROM {table} WHERE family_id=?", (family_id,))]
     files += [t["audio"] for rows in by_word(con, "tries", family_id).values() for t in rows if t["audio"]]
     for table in ("spellings", "tries"):
         con.execute(f"DELETE FROM {table} WHERE word_id IN (SELECT id FROM words WHERE family_id=?)", (family_id,))
     con.execute("DELETE FROM listens WHERE story_id IN (SELECT id FROM stories WHERE family_id=?)", (family_id,))
-    for table in ("words", "stories", "prompts", "vocabularies"):
+    for table in ("words", "stories", "prompts", "vocabularies", "call_lines", "calls"):
         con.execute(f"DELETE FROM {table} WHERE family_id=?", (family_id,))
     con.execute("DELETE FROM families WHERE id=?", (family_id,))
     return files

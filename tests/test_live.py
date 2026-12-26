@@ -4,6 +4,7 @@ Room stands in for Sarvam's realtime line. It writes down the sentences that a t
 really came, and ends a sentence at 0.7 seconds of silence, as Sarvam does.
 """
 import asyncio
+import base64
 import json
 import time
 from collections import deque
@@ -71,13 +72,21 @@ class Page:
     """The call page. It plays what it is told to, and says whose turn it is, as static/live.js does."""
 
     def __init__(self, socket, sentences):
-        self.socket, self.sentences, self.seen = socket, sentences, []
+        self.socket, self.sentences, self.seen, self.sounds = socket, sentences, [], [""]
 
     def hear(self, seconds=5):
         message = self.socket.portal.call(within, seconds, self.socket._send_rx.receive)
         self.socket._raise_on_close(message)
-        self.seen.append(json.loads(message["text"]))
-        return self.seen[-1]
+        m = json.loads(message["text"])
+        if m["type"] == "sound":  # a recording comes in parts, and what it is for comes last
+            assert len(message["text"]) < live.PART + 100
+            self.sounds[-1] += m["data"]
+            self.sounds += [""] * m["last"]
+            return self.hear(seconds)
+        if m["type"] == "voice":
+            m["clips"], self.sounds = [base64.b64decode(s) for s in self.sounds[:-1]], [""]
+        self.seen.append(m)
+        return m
 
     def until(self, *kinds, **what):
         """The next message of one of these kinds, or fail."""

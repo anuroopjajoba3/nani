@@ -274,6 +274,31 @@ def test_a_call_pays_for_its_sound_in_advance_and_gets_back_the_rest(app, client
     assert spent(app) == pytest.approx(bill(sarvam_), abs=1e-5) and counted(app, "seconds/family 1") == 60
 
 
+@pytest.mark.parametrize("rupees, translated", [(0.4, True), (0.3, False)])
+def test_a_call_ends_kindly_when_the_money_runs_out_and_keeps_what_she_said(app, client, sarvam_, ring, monkeypatch, rupees, translated):  # noqa: F811
+    monkeypatch.setattr(app, "A_CALL", 0)
+    limit(app, family=rupees)  # half a minute of sound costs 0.29, so there is something left for a sentence or not
+    with ring() as socket:
+        page = Page(socket, sarvam_.sentences)
+        page.until("ready")
+        page.turn("elder")
+        page.say(f"పెళ్ళివారు {OX} వచ్చారు.")
+        if translated:
+            page.until("translated")
+            socket.send_bytes(QUIET * 300)
+        m = page.until("stopped")
+        assert "This family has reached its limit" in m["text"] and not m["again"]
+        kinds = [x["type"] for x in page.seen]
+        assert "saved" in kinds and ("untranslated" in kinds) != translated and "problem" not in kinds
+    assert sarvam_.lines[0]["sound"] <= 30 and spent(app, "family 1") <= rupees
+    story = finished(client, client.kid)
+    assert client.get(f"{client.kid}/audio/story/{story['id']}").status_code == 200
+    if translated or story["status"] == "failed":  # it can be written down on another day
+        assert "come back tomorrow" in story["error"]
+    # Otherwise the sound that was paid for and not used went back in time, and that was enough for it.
+    assert spent(app, "family 1") <= rupees
+
+
 def test_a_call_that_could_hardly_begin_is_not_begun(app, sarvam_, ring):  # noqa: F811
     limit(app, family=2)
     with ring() as socket:

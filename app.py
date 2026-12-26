@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import budget
+import calls
 import consent
 import lexicon
 import live
@@ -658,6 +659,11 @@ def state(token: str, request: Request):
         lines = {key: guide_text(family, key) for key in GUIDE[family["language"]]}
         return shared | {"guide": lines, "prompts": elder_prompts(family), "problem": problem}
 
+    if family["consent_at"]:
+        try:
+            calls.to_stories(sys.modules[__name__], family)  # if a call broke off, what she said on it is still there
+        except Exception as e:
+            print(f"Could not save the rest of a call: {e!r}")
     with db() as con:
         stories = con.execute("""SELECT s.id, s.seconds, s.status, s.error, s.title, s.topics, s.follow_ups,
                                         s.captions, s.created, p.english AS question, p.kind AS question_kind
@@ -694,6 +700,8 @@ def agree(token: str, answer: Consent, request: Request):
     family = family_for(token)
     with db() as con:
         browser = consent.answer(con, family, answer.yes, answer.on_call, request.cookies.get(consent.COOKIE), now())
+        files = [] if answer.yes else calls.forget_all(con, family["id"])  # what she said on a call just now
+    remove_audio(files)
     response = JSONResponse({"ok": True})
     if browser:  # where she stopped it, and so the only place where it can start again
         response.set_cookie(consent.COOKIE, browser, max_age=400 * 86400, path=f"/api/f/{token}", httponly=True,
@@ -726,23 +734,33 @@ def recording(family, data, who):
 
 
 @app.post("/api/f/{token}/stories")
-async def add_story(token: str, audio: UploadFile = File(), prompt_id: int | None = Form(None)):
+async def add_story(token: str, audio: UploadFile = File(), prompt_id: int | None = Form(None),
+                    upload: str | None = Form(None, max_length=60)):
+    """upload is a number that the page makes up for each recording. If the answer gets lost, it sends the same again."""
     family = family_for(token, "elder")
     check_consent(family)
+
+    def arrived(con):
+        return upload and con.execute("SELECT id FROM stories WHERE family_id=? AND upload=?", (family["id"], upload)).fetchone()
+    with db() as con:
+        if before := arrived(con):
+            return {"id": before["id"]}
     data, samples = await uploaded_samples(audio)
     purse.often("recordings", 12)
     purse.sound(len(samples) / 16000)
     # The recording is saved before any AI runs, so a failure later never loses it. Nor does a day on which the limit is
     # reached: then it is written down another day.
     with recording(family, data, "elder") as (con, name):
+        if arrived(con):  # both at the same moment. The page tries once more, and gets the number of the first
+            raise HTTPException(409, "This recording is already being saved.")
         if prompt_id is not None:
             if not con.execute("SELECT 1 FROM prompts WHERE id=? AND family_id=? AND kind IN ('daily','kid','word','use')",
                                (prompt_id, family["id"])).fetchone():
                 raise HTTPException(404, "That question no longer exists.")
             con.execute("UPDATE prompts SET done=1 WHERE id=?", (prompt_id,))
         story_id = con.execute(
-            "INSERT INTO stories (family_id, prompt_id, audio, seconds, status, created) VALUES (?,?,?,?,'working',?)",
-            (family["id"], prompt_id, name, round(len(samples) / 16000, 1), now())).lastrowid
+            "INSERT INTO stories (family_id, prompt_id, audio, seconds, upload, status, created) VALUES (?,?,?,?,?,'working',?)",
+            (family["id"], prompt_id, name, round(len(samples) / 16000, 1), upload, now())).lastrowid
     later(work_on, story_id)
     return {"id": story_id}
 
@@ -751,6 +769,7 @@ async def add_story(token: str, audio: UploadFile = File(), prompt_id: int | Non
 async def live_call(page: WebSocket, token: str):
     """A phone call with live translation. See live.py."""
     await page.accept()
+    why = None
     try:
         family = await run_in_threadpool(family_for, token, "kid")
         budget.family.set(family["id"])
@@ -759,11 +778,13 @@ async def live_call(page: WebSocket, token: str):
         await run_in_threadpool(spend)
         await run_in_threadpool(enough, A_CALL)
         await live.LiveCall(sys.modules[__name__], family, page).run()
-    except (HTTPException, SarvamError, storage.NoDatabase) as e:
-        await page.send_text(json.dumps({"type": "stopped", "text": getattr(e, "detail", None) or str(e), "who": getattr(e, "who", None)}))
     except WebSocketDisconnect:
         return
-    with suppress(RuntimeError):
+    except Exception as e:
+        why = live.reason(e)
+    with suppress(RuntimeError, WebSocketDisconnect):  # the page may have gone meanwhile
+        if why:
+            await page.send_text(json.dumps(why))
         await page.close()
 
 

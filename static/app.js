@@ -227,6 +227,7 @@ async function elder() {
         onTime: (s) => { time.textContent = clock(s); },
         onLimit: () => stopRecording(prompt),
       });
+      recorder.prompt = prompt;
     } catch (error) {
       console.warn("Microphone", error);
       notice("Allow the microphone for this page in the phone's settings.");
@@ -253,7 +254,7 @@ async function elder() {
 
   // Sends by itself, so there is no "send" step to understand. The recording is kept until it arrives.
   async function send(prompt) {
-    const story = (prompt_id) => postAudio(`${base}/stories`, recording.blob, { prompt_id });
+    const story = (prompt_id) => postAudio(`${base}/stories`, recording.blob, { prompt_id, upload: recording.number });
     let sent;
     try {
       // If the family deleted the question meanwhile, what she said is still a story.
@@ -276,7 +277,8 @@ async function elder() {
   welcome();
   // When she comes back to the page, look for new messages, but never while she is speaking.
   document.addEventListener("visibilitychange", async () => {
-    if (document.hidden) { if (!recorder) hush(); return; }
+    // The phone rang, or somebody locked it. The microphone may be cut off now, so what she has said so far is sent.
+    if (document.hidden) { if (recorder) stopRecording(recorder.prompt); else hush(); return; }
     if (recorder || recording) return;
     const before = screens;
     await load().catch(() => {});
@@ -388,14 +390,15 @@ async function call() {
     }
     if (!recording) { await say("bye_empty"); return hangUp("Call ended. Nothing was recorded."); }
     // Hanging up is a normal way to finish, so what was said is still sent.
-    const sending = postAudio(`${base}/stories`, recording.blob, { prompt_id: prompt?.id });
+    const send = () => postAudio(`${base}/stories`, recording.blob, { prompt_id: prompt?.id, upload: recording.number });
+    const sending = send();
     sending.then((story) => finish("stories", story.id)).catch(() => {});
     await say("bye");
     try { await sending; hangUp(`Call ended. ${state.kid_name} can hear the story now.`); }
     catch (error) {
       live = false;
       const retry = h("button", { class: "quiet", onclick: async () => {
-        try { finish("stories", (await postAudio(`${base}/stories`, recording.blob, { prompt_id: prompt?.id })).id); hangUp("The story is saved now."); }
+        try { finish("stories", (await send()).id); hangUp("The story is saved now."); }
         catch (e) { notice(e.message); }
       } }, "Save again");
       app.replaceChildren(h("main", {}, caller, h("p", { class: "words" }, `The call was recorded but not saved. ${error.message}`), retry));
@@ -475,6 +478,7 @@ async function grandchild() {
   // What still has to be done before anyone can be recorded.
   function drawTodo() {
     setup.replaceChildren(...[
+      state.paused && h("p", {}, state.paused),
       state.ready && !state.consent_at && !state.sample && h("p", {}, state.stopped_by ? notRecorded()
         : `${elder} hasn't agreed to be recorded yet. Press Call ${elder}: the app explains it aloud on the phone, and ${elder} just says yes.`),
       !state.ready && h("p", {}, "Nothing is sent to Sarvam yet. First, in the Sarvam account, switch off Model training and set Model APIs to No retention. Then add SARVAM_TRAINING_OFF=yes and SARVAM_NO_RETENTION=yes to the app's settings (.env on a computer, Environment Variables on Vercel) and restart it."),

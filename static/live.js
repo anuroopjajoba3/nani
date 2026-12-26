@@ -1,15 +1,19 @@
 // The call screen. The elder is on an ordinary phone, on speaker, beside this computer. They only pick up and talk.
 // This page listens, shows what they say in English, and says the grandchild's words aloud in the elder's language.
 // One microphone hears both of them, so they take turns, and the switch under the talk says whose turn it is.
-import { api, app, base, finish, h, icon, mayRecordMe, notice, post, practiceBar, sampleBar, sure, token } from "./common.js";
+import { api, app, base, finish, h, icon, mayRecordMe, notice, post, practiceBar, sampleBar, stayAwake, sure, token } from "./common.js";
 
 const PIECE = 1600; // samples sent at a time, a tenth of a second
+const KEPT = 600; // pieces, so a minute. That is how much of an unfinished sentence can be said again to a new connection
+const GIVE_UP = 60; // seconds without a connection. After that nobody expects to be listened to any more
+const SILENT = 10; // seconds without a word from the server, which sends a sign of life every two. Then the line is dead
+const NO_MIC = "The microphone does not give any sound any more, so the translation has ended.";
 
 export async function live() {
   const state = await api(base);
   const elder = state.elder_name, language = state.language_name;
   document.title = `Call ${elder}`;
-  let mic = null, socket = null, on = false, asked = null, turn = "kid";
+  let mic = null, socket = null, on = false, asked = null, turn = "kid", broken = false;
   const waiting = new Set(); // words that are being explained
   const replies = new Map(); // what the elder answered to each question, until it is settled
 
@@ -70,13 +74,13 @@ export async function live() {
     if (!await sure(`Stop recording ${elder}? This ends the live translation. What ${elder} said on this call and is not saved yet is deleted.`, "Stop recording", "Go on")) return;
     try { await post(`${base}/consent`, { yes: false, on_call: true }); } catch (error) { return notice(error.message); }
     state.consent_at = null;
-    if (socket) socket.heard = false; // not another sound. The server ends the call a moment later, and says so
+    after(); // not another sound, whatever the server says
   }
 
   function take(who, played) {
     if (speaking) return;
     turn = who;
-    tell(played ? { turn, played } : { turn });
+    hear({ turn, played });
     drawTurn();
   }
   function drawTurn() {
@@ -84,7 +88,7 @@ export async function live() {
       button.setAttribute("aria-pressed", !speaking && who === turn);
       button.disabled = speaking;
     }
-    say(speaking ? `Speaking ${language} to ${elder}…` : turn === "kid" ? "Your turn. Speak English, then stop for a moment."
+    say(broken ? "The connection broke off. Connecting again… What is said meanwhile is not lost." : speaking ? `Speaking ${language} to ${elder}…` : turn === "kid" ? "Your turn. Speak English, then stop for a moment."
       : `${elder}'s turn. What ${elder} says comes up in English.`);
   }
   addEventListener("keydown", (e) => {
@@ -111,7 +115,7 @@ export async function live() {
         h("li", {}, "Turn this computer's sound up, then start.")),
       h("p", {}, `${elder} only picks up and talks. You read English, and ${elder} hears ${language}.`),
       state.sample && h("p", { class: "visitor" }, `This is a sample family, so nobody will pick up. To try it, play both sides yourself: speak English as ${state.kid_name}, and ${language} as ${elder}. Your voice is recorded in your own copy of the sample only, after you have agreed as both of them.`),
-      state.consent_at ? begin : agree()));
+      state.paused ? h("p", { class: "agree" }, state.paused) : state.consent_at ? begin : agree()));
   }
 
   // The elder has to agree first. They hear the question on the phone and answer aloud, and nothing is sent anywhere.
@@ -139,7 +143,8 @@ export async function live() {
     // Noise suppression would take the phone's loudspeaker for noise. Echo cancellation removes our own voice.
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: true } });
-    const context = new AudioContext({ sampleRate: 16000 });
+    stream.getTracks()[0].onended = () => on && hangUp(NO_MIC); // unplugged, or forbidden in the middle of the call
+    const context = new AudioContext({ sampleRate: 16000 }), rest = stayAwake();
     await context.audioWorklet.addModule("/static/recorder-worklet.js");
     await context.resume();
     const tap = new AudioWorkletNode(context, "tap"), silent = new GainNode(context, { gain: 0 });
@@ -149,60 +154,159 @@ export async function live() {
       for (const s of data) {
         piece[at++] = speaking ? 0 : Math.max(-1, Math.min(1, s)) * 32767;
         if (at < PIECE) continue;
-        if (socket?.readyState === WebSocket.OPEN && socket.heard) socket.send(piece.buffer);
+        pieces++;
+        hear({ turn, data: piece.buffer });
         piece = new Int16Array(PIECE);
         at = 0;
       }
     };
-    return { close() { stream.getTracks().forEach((t) => t.stop()); context.close(); } };
+    return { close() { stream.getTracks().forEach((t) => t.stop()); context.close(); rest(); } };
   }
 
   // ---- The call ----
 
   const lines = new Map(); // by connection and number
-  let partial = null, connection = 0;
+  let partial = null, connection = 0, moving = false, pieces = 0;
+  // Sound and turns since the last finished sentence. If a connection breaks off, the next one hears them again, so that
+  // the sentence which was cut in two is not lost. What is pressed meanwhile waits here in the same way.
+  let unheard = [], orders = [];
+  const isOpen = (s) => s?.readyState === WebSocket.OPEN;
+
+  function hear(part) {
+    if (!on) return;
+    unheard.push(part);
+    if (unheard.length > KEPT) unheard.shift();
+    if (isOpen(socket) && socket.heard) pass(part);
+  }
+  function pass(part) {
+    socket.send(part.data ?? JSON.stringify({ turn: part.turn, played: part.played }));
+    if (part.data) socket.pieces++;
+    part.on = socket.number;
+    part.at = socket.pieces / 10; // seconds of sound on that connection
+  }
+  // A sentence is finished up to there, so nobody has to hear it again.
+  function done(connection, until) {
+    unheard = unheard.filter((part) => part.on !== connection.number || part.at > until);
+  }
 
   function connect() {
     const me = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${base}/live`);
-    const number = ++connection;
+    // In seconds of the sound on this connection. arrived: how much has reached the server. finished: where the last finished
+    // sentence ended. talking: where one began that is not finished yet. after: from here on the next connection counts.
+    Object.assign(me, { number: ++connection, pieces: 0, arrived: 0, finished: 0, talking: null, after: Infinity, last: Date.now() });
     return new Promise((ready, failed) => {
-      let ended = false;
+      const fail = (text, again) => { clearTimeout(late); failed(Object.assign(new Error(text), { again })); };
+      const late = setTimeout(() => me.close(), 20000);
+      let sounds = [""];
       me.onmessage = ({ data }) => {
         const m = JSON.parse(data);
+        me.last = Date.now();
         if (m.type === "ready") {
-          me.heard = true;
-          me.send(JSON.stringify({ turn }));
-          ready(me);
+          clearTimeout(late);
+          return ready(Object.assign(me, { call: m.call, kept: m.kept }));
         }
-        if (m.type === "ended") ended = true;
+        if (m.type === "alive") { me.arrived = m.heard; return; }
+        if (m.type === "sound") { // a recording comes in parts, and what it is for comes last
+          sounds.push(sounds.pop() + m.data);
+          return m.last && sounds.push("");
+        }
+        if (m.type === "voice") { m.clips = sounds.slice(0, -1); sounds = [""]; }
+        if (m.type === "partial" && socket !== me || m.type === "line" && m.until > me.after) return;
+        if (m.type === "partial") me.talking ??= me.pieces / 10;
+        if (m.type === "line" && m.until) { me.talking = null; me.finished = m.until; done(me, m.until); }
+        if (m.type === "ended") me.ended = true;
         if (m.type === "stopped") {
-          ended = true;
+          me.ended = !m.again;
           if (m.who === "elder") state.consent_at = null;
-          failed(new Error(m.text));
-          if (socket === me) after(m.text);
+          fail(m.text, m.again);
+          if (socket === me && !m.again && !moving) after(m.text);
         }
-        receive(m, number);
+        receive(m, me.number);
       };
       me.onclose = () => {
-        failed(new Error("Could not connect. Try again."));
-        if (on && socket === me && !ended) swap(); // the line dropped, so carry on with a new one
+        fail("Could not connect. Try again.", true);
+        if (on && socket === me && !me.ended) reconnect(me);
       };
     });
   }
 
+  // From now on this connection hears them. It first hears what the last one has not finished: the whole sentence if
+  // somebody is in the middle of one, or else all from three seconds before the last sign of life. So no sentence is cut in
+  // two. (The first words of a sentence come back within seconds, or the line would have been given up.) The server is told
+  // from where on, because the old connection may still hear the same, even if its line was lost.
+  function use(fresh, old) {
+    if (old) {
+      const kept = fresh.kept?.[old.call] ?? 0; // a sentence may be saved although this page was never told
+      if (old.talking <= kept) old.talking = null;
+      old.after = Math.max(old.finished, kept, old.talking === null ? old.arrived - 3 : old.talking - SILENT);
+      done(old, old.after);
+      fresh.send(JSON.stringify({ follows: old.call, after: old.after }));
+      if (isOpen(old)) old.send(JSON.stringify({ end: true, after: old.after }));
+    }
+    partial?.remove();
+    socket = fresh;
+    let whose;
+    for (const part of unheard) {
+      if (part.data && part.turn !== whose) socket.send(JSON.stringify({ turn: part.turn }));
+      whose = part.turn;
+      pass(part);
+    }
+    if (whose !== turn) socket.send(JSON.stringify({ turn }));
+    socket.heard = true;
+    orders.splice(0).forEach(tell);
+  }
+
   // A connection lasts a few minutes. The next one is opened first, so nothing that is said gets lost.
-  async function swap() {
-    const old = socket;
-    for (let attempt = 0; on && attempt < 3; attempt++) {
+  async function move() {
+    if (moving) return;
+    moving = true;
+    const old = socket, dead = () => !isOpen(old) || Date.now() - old.last > SILENT * 1000;
+    try {
+      const fresh = await connect();
+      // Nobody is cut off in the middle of a sentence, unless it is a very long one.
+      for (let left = 40; left && on && old.talking !== null && !dead(); left--) await new Promise((r) => setTimeout(r, 250));
+      if (!on) return fresh.close();
+      if (!isOpen(fresh)) throw new Error("The new connection is gone again");
+      use(fresh, old);
+    } catch (error) { console.warn("Could not move to a new connection yet", error); } finally { moving = false; }
+    if (on && socket === old && dead()) reconnect(old);
+  }
+
+  async function reconnect(lost) {
+    if (moving) return;
+    lost.onclose = lost.onmessage = null; // it may not be quite dead, but its time is over
+    lost.close();
+    moving = broken = true;
+    drawTurn();
+    let why = `The connection was lost for more than ${GIVE_UP} seconds, so the translation has ended.`;
+    for (let wait = 0.5; on && Date.now() - lost.last < GIVE_UP * 1000; wait = Math.min(8, wait * 2)) {
+      await new Promise((r) => setTimeout(r, wait * 1000));
+      if (!on) break;
       try {
         const fresh = await connect();
+        moving = broken = false;
         if (!on) return fresh.close();
-        socket = fresh;
-        if (old.readyState === WebSocket.OPEN) old.send('{"end":true}');
-        return;
-      } catch { await new Promise((r) => setTimeout(r, 1000)); }
+        use(fresh, lost);
+        return drawTurn();
+      } catch (error) {
+        console.warn("Could not connect again yet", error);
+        if (!error.again) { why = error.message; break; }
+      }
     }
-    if (on && old.readyState !== WebSocket.OPEN) { notice("The connection was lost. What was saved so far is in the stories."); after(); }
+    moving = broken = false;
+    if (on) after(why);
+  }
+
+  // A line can go dead without a word, for example when the Wi-Fi is gone. And a microphone can be unplugged.
+  function watch() {
+    let before = pieces, silent = 0;
+    const timer = setInterval(() => {
+      if (!on) return clearInterval(timer);
+      silent = pieces === before ? silent + 1 : 0;
+      before = pieces;
+      if (silent === 4) return hangUp(NO_MIC);
+      if (!moving && Date.now() - socket.last > SILENT * 1000) reconnect(socket);
+    }, 2000);
   }
 
   async function start(button) {
@@ -215,13 +319,16 @@ export async function live() {
       button.disabled = false;
       return notice("The microphone is off. Allow it in your browser's site settings.");
     }
-    try { socket = await connect(); } catch (error) { mic.close(); button.disabled = false; return notice(error.message); }
+    let first;
+    try { first = await connect(); } catch (error) { mic.close(); button.disabled = false; return notice(error.message); }
     on = true;
+    use(first);
+    watch();
     hint.textContent = `Say hello in English, then stop for a moment. ${elder} hears it in ${language}, and then it is ${elder}'s turn. Press the space bar when you want to talk again.`;
     talk.replaceChildren(hint);
     main.replaceChildren(
       h("section", { class: "stage" }, h("div", { class: "bar" }, status,
-        h("button", { class: "danger", onclick: hangUp }, icon("phone"), "End")), talk, turns),
+        h("button", { class: "danger", onclick: () => hangUp() }, icon("phone"), "End")), talk, turns),
       h("aside", {}, h("h2", {}, `Old words ${elder} just used`), words, checks));
     words.replaceChildren(h("p", { class: "hint" }, "They appear here as they come up, and you can ask at once."));
     drawTurn();
@@ -244,7 +351,7 @@ export async function live() {
     line.native.textContent = hers ? m.text : "";
     line.english.textContent = hers ? (m.who ? "…" : "") : m.text;
     const correct = (who, text, cls) => h("button", { class: cls, onclick: () => {
-      if (number !== connection) return notice("That part of the call is already saved.");
+      if (!on || number !== socket.number) return notice("That part of the call is already saved. If it is wrong, delete it in the stories.");
       line.whose.replaceChildren();
       if (who === "kid") for (const card of words.querySelectorAll(`[data-line="${key}"]`)) card.remove();
       tell({ whose: m.id, who });
@@ -258,6 +365,7 @@ export async function live() {
 
   function receive(m, number) {
     const key = `${number}/${m.id}`;
+    if (m.id && m.type !== "line" && !lines.has(key)) return; // about a sentence that counts on another connection
     if (m.type === "partial") {
       partial ??= h("p", { class: "partial" });
       // Until a sentence is finished, English may be spelled in Telugu letters. That would help nobody.
@@ -275,6 +383,10 @@ export async function live() {
       line.known.replaceChildren(...(m.known ?? []).map((w) => h("p", {}, h("b", { lang: state.language }, w.word), ` ${w.meaning ?? ""}`)));
       if (m.about && asked?.word === m.about) answered(m.text);
       talk.scrollTop = talk.scrollHeight;
+    } else if (m.type === "untranslated") {
+      const line = lines.get(key);
+      if (line?.who === "elder") line.english.textContent = "This sentence could not be translated just now. It is kept all the same.";
+      else line?.known.replaceChildren(h("p", {}, `${elder} did not hear this. Say it again.`));
     } else if (m.type === "voice") speak(m.clips.map(blob), m.question);
     else if (m.type === "word") oldWord(m, number, key);
     else if (m.type === "checks") drawChecks(m.checks);
@@ -291,9 +403,13 @@ export async function live() {
       lookForChecks();
     }
     else if (m.type === "problem") notice(m.text);
-    else if (m.type === "next" && on) swap();
+    else if (m.type === "next" && on && number === socket.number) move();
   }
-  const tell = (order) => { if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(order)); };
+  // Between two connections it waits, unless it makes sense only on the one where it began.
+  const tell = (order) => {
+    if (isOpen(socket) && socket.heard) socket.send(JSON.stringify(order));
+    else if (on && ["ask", "check", "confirm", "answered"].some((kind) => kind in order)) orders.push(order);
+  };
   const askChecks = () => tell({ checks: true });
 
   // Her explanation has to be written down and read by Sarvam first, so the questions about it come a little later.
@@ -308,9 +424,9 @@ export async function live() {
     if (words.querySelector(".hint")) words.replaceChildren();
     const note = h("p", {}, `The AI's guess: ${m.guess}`);
     const button = h("button", { class: "primary", onclick: () => {
-      if (number !== connection) return notice("That part of the call is already saved. You can ask from the words page.");
       asked = { word: m.word, note, card };
       button.disabled = true;
+      setTimeout(() => { button.disabled = false; button.textContent = "Ask again"; }, 15000);
       note.textContent = `Asking ${elder}… The next thing ${elder} says is kept as the meaning.`;
       tell({ ask: m.word });
     } }, `Ask ${elder} what it means`);
@@ -359,25 +475,29 @@ export async function live() {
     return [m && h("p", {}, { unclear: ["Heard: ", said, " That isn't a clear yes or no, so it doesn't count."],
       late: ["Heard: ", said, " That came long after the question, so it doesn't count."],
       more: ["Then heard: ", said, " So the answer isn't clear any more, and doesn't count."],
+      lost: "The connection broke off before that was confirmed, so it doesn't count.",
       whose: `That wasn't ${elder}, so it doesn't count.` }[m.why]), button];
   }
 
-  function hangUp() {
+  function hangUp(why) {
     say("Saving…");
     on = false;
     queue.length = 0;
     voice.pause();
     const last = socket;
-    if (last?.readyState !== WebSocket.OPEN) return after();
+    if (!isOpen(last)) return after(why);
     last.send('{"end":true}');
-    const done = setTimeout(after, 40000);
-    last.addEventListener("close", () => { clearTimeout(done); after(); });
+    const late = setTimeout(() => after(why), 40000);
+    last.addEventListener("close", () => { clearTimeout(late); after(why); });
   }
   function after(why) {
     if (!mic) return;
     on = false;
+    queue.length = 0;
+    voice.pause();
     mic.close();
     mic = null;
+    socket.close();
     const agreed = Boolean(state.consent_at);
     main.replaceChildren(...[h("section", { class: "prepare" }, h("h1", {}, "Call ended"),
       agreed && why && h("p", {}, why),
@@ -387,7 +507,7 @@ export async function live() {
         h("button", { class: "secondary", onclick: () => location.reload() }, "Back to the call"))),
       agreed && h("section", { class: "stage" }, talk)].filter(Boolean)); // what is deleted does not stay on the screen either
   }
-  addEventListener("pagehide", () => { if (socket?.readyState === WebSocket.OPEN) socket.send('{"end":true}'); });
+  addEventListener("pagehide", () => { if (isOpen(socket)) socket.send('{"end":true}'); });
 
   before();
 }
