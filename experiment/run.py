@@ -15,12 +15,15 @@ import io
 import json
 import os
 import random
+import re
 import struct
+import subprocess
 import sys
 import threading
 import wave
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from itertools import zip_longest
 from pathlib import Path
 
 import lexicon
@@ -40,6 +43,8 @@ TABLES = {
     # said is the spelling from words.csv that is in the sentence, or empty. reference is what was said, word for word
     "sentences.csv": ("file", "speaker", "said", "reference"),
 }
+HER_WORDS = {"word", "spelling", "said", "reference"}  # columns that must have letters in them
+PILOT_SENTENCES = 20  # with a taught word, as PROTOCOL.md asks
 
 
 class Problem(Exception):
@@ -50,19 +55,57 @@ def folder(name):
     return Path(os.environ.get("NANI_DATA", HERE.parent / "data")) / "experiment" / name
 
 
+def keep_out_of_icloud(path):
+    """A Mac can copy everything on its Desktop to iCloud. With this label on a folder, it leaves out all that is inside."""
+    if sys.platform == "darwin":
+        subprocess.run(["xattr", "-w", "com.apple.fileprovider.ignore#P", "1", str(path)], check=True)
+
+
+class Row(dict):
+    """A row of a table. Messages point to it by its number in the spreadsheet, so that they never show her words."""
+    number = 0
+
+
 def read_table(path):
     if not path.exists():
         raise Problem(f"{path} is missing. Start with --init.")
-    with open(path, encoding="utf-8-sig", newline="") as f:
-        rows = [{k.strip(): (v or "").strip() for k, v in row.items() if k} for row in csv.DictReader(f)]
-    missing = set(TABLES[path.name]) - set(rows[0]) if rows else set()
-    if missing:
-        raise Problem(f"{path.name} needs these columns: {', '.join(sorted(missing))}.")
+    lost = ("letters were lost when this was saved. In Excel, choose Save As and the format “CSV UTF-8 (Comma delimited)”, "
+            "then type in again what is missing.")
+    rows = []
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            table = csv.reader(f)
+            columns = [name.strip() for name in next(table, [])]
+            if missing := [name for name in TABLES[path.name] if name not in columns]:
+                raise Problem(f"{path.name} needs these columns, with commas between them: {', '.join(missing)}.")
+            for cells in table:
+                pairs = [(name, cell.strip()) for name, cell in zip_longest(columns, cells, fillvalue="")]
+                row = Row((name, cell) for name, cell in pairs if name)
+                row.number = table.line_num
+                # A comma inside a sentence would otherwise cut the rest of it off without a word.
+                if len(cells) > len(columns) or any(cell for name, cell in pairs if not name):
+                    raise Problem(f"{path.name}, row {row.number}: there is a comma too many. Leave commas out of the "
+                                  "sentences, and put semicolons between spellings.")
+                if any(row[name] and not lexicon.key(row[name]) for name in HER_WORDS & row.keys()):
+                    raise Problem(f"{path.name}, row {row.number}: {lost}")
+                rows.append(row)
+    except UnicodeDecodeError:
+        raise Problem(f"{path.name}: {lost}") from None
     return [row for row in rows if any(row.values())]
 
 
 def listed(text):
-    return [part.strip() for part in text.split(";") if part.strip()]
+    return [part.strip() for part in re.split("[;,]", text) if part.strip()]
+
+
+def plain_date(text):
+    """A date as 2026-12-26. Excel writes it as 12/26/26 when it saves a table, or 26/12/26 in other countries."""
+    for form in ("%Y-%m-%d", "%m/%d/%y", "%m/%d/%Y", "%d/%m/%y", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(text, form).strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    return text
 
 
 def ordinary(data):
@@ -104,13 +147,19 @@ class Test:
     def __init__(self, name, recordings=True):
         self.name, self.folder = name, folder(name)
         self.speakers = {s["speaker"]: s for s in read_table(self.folder / "speakers.csv")}
+        for s in self.speakers.values():
+            s["consent"] = plain_date(s["consent"])
         self.words = read_table(self.folder / "words.csv")
         for w in self.words:
             if w["speaker"] not in self.speakers:
-                raise Problem(f"words.csv names a speaker who is not in speakers.csv: {w['speaker']}.")
+                raise Problem(f"words.csv, row {w.number}: its speaker is not in speakers.csv.")
             if not w["word"] or not w["spelling"]:
-                raise Problem("Every row of words.csv needs a word and a spelling.")
+                raise Problem(f"words.csv, row {w.number}: it needs a word and a spelling.")
+            if w["roman"] and not re.search("[a-zA-Z]", w["roman"]):
+                raise Problem(f"words.csv, row {w.number}: the roman column is for English letters.")
         self.sentences = read_table(self.folder / "sentences.csv") if recordings else []
+        if recordings and not self.sentences:
+            raise Problem("sentences.csv is still empty. PILOT.md shows how to fill in the three tables.")
         self.audio, self.seen = {}, set()
         for s in self.sentences:
             self.check_sentence(s)
@@ -125,10 +174,12 @@ class Test:
 
     def check_sentence(self, s):
         path = self.folder / "audio" / s["file"]
+        if not s["file"]:
+            raise Problem(f"sentences.csv, row {s.number}: the name of its recording is missing.")
         if s["speaker"] not in self.speakers:
-            raise Problem(f"{s['file']}: {s['speaker'] or 'nobody'} is not in speakers.csv.")
-        if not s["file"] or not path.is_file():
-            raise Problem(f"No recording called {s['file'] or '(blank)'} in {path.parent}.")
+            raise Problem(f"{s['file']}: its speaker is not in speakers.csv.")
+        if not path.is_file():
+            raise Problem(f"No recording called {s['file']} in {path.parent}.")
         try:
             data = ordinary(path.read_bytes())
             seconds = seconds_of(data)
@@ -145,13 +196,13 @@ class Test:
         if s["said"]:
             accepted = self.accepted(s["speaker"], s["said"])
             if not accepted:
-                raise Problem(f"{s['file']}: “{s['said']}” is not one of this speaker's spellings in words.csv.")
+                raise Problem(f"{s['file']}: the word in its said column is not one of this speaker's spellings in words.csv.")
             if not lexicon.heard(accepted, s["reference"], endings=False):
-                raise Problem(f"{s['file']}: the written sentence does not contain “{s['said']}”.")
+                raise Problem(f"{s['file']}: the written sentence does not contain the word in its said column.")
         else:
             for w in self.mine(s["speaker"]):
                 if lexicon.heard([w["spelling"], *listed(w["accept"])], s["reference"], endings=False):
-                    raise Problem(f"{s['file']}: “{w['spelling']}” was said, so it belongs in the said column.")
+                    raise Problem(f"{s['file']}: the word in row {w.number} of words.csv was said, so it belongs in the said column.")
 
     def lists(self, speaker, script="native"):
         """The word list each arm sends for this speaker."""
@@ -214,13 +265,13 @@ def read_frozen():
 
 def check_ready(test, script):
     """The parts of the protocol that a program can enforce."""
-    for name, s in test.speakers.items():
+    for s in test.speakers.values():
         if s["consent"] == "synthetic":
             continue
         try:
             datetime.strptime(s["consent"], "%Y-%m-%d")
         except ValueError:
-            raise Problem(f"{name} has no consent date in speakers.csv. Ask first, then write it as 2026-12-26.") from None
+            raise Problem(f"speakers.csv, row {s.number}: there is no consent date. Ask first, then write it as 2026-12-26.") from None
         if os.environ.get("SARVAM_TRAINING_OFF", "").lower() != "yes":
             raise Problem("Switch off training on your content in the Sarvam account, then add "
                           "SARVAM_TRAINING_OFF=yes to .env. No elder's voice is sent before that.")
@@ -239,8 +290,8 @@ def check_apart(test):
     if not (folder("pilot") / "words.csv").exists():
         return
     pilot = {lexicon.key(w["word"]) for w in read_table(folder("pilot") / "words.csv")}
-    if both := [w["word"] for w in test.words if lexicon.key(w["word"]) in pilot]:
-        raise Problem(f"These words were in the pilot, so they cannot be used again: {', '.join(sorted(set(both)))}.")
+    if both := [str(w.number) for w in test.words if lexicon.key(w["word"]) in pilot]:
+        raise Problem(f"These rows of words.csv were in the pilot, so they cannot be used again: {', '.join(both)}.")
     heard = {sha(ordinary(p.read_bytes())) for p in (folder("pilot") / "audio").glob("*") if p.is_file()}
     if used := [f for f, d in test.audio.items() if sha(d) in heard]:
         raise Problem(f"These recordings were in the pilot: {', '.join(used)}.")
@@ -310,11 +361,13 @@ def main(argv=None, ai=None):
     args = parser.parse_args(argv)
     load_env()
     if args.init:
-        (folder(args.test) / "audio").mkdir(parents=True, exist_ok=True)
+        for part in ("audio", "consent"):
+            (folder(args.test) / part).mkdir(parents=True, exist_ok=True)
+        keep_out_of_icloud(folder(args.test).parent.parent)
         for name, columns in TABLES.items():
             path = folder(args.test) / name
             if not path.exists():
-                path.write_text(",".join(columns) + "\n", encoding="utf-8")
+                path.write_text(",".join(columns) + "\n", encoding="utf-8-sig")  # the mark that Excel knows UTF-8 by
         return print(f"Fill in the three tables in {folder(args.test)}, and put the recordings in audio/.")
     if args.freeze:
         if args.test != "heldout":
@@ -333,6 +386,8 @@ def main(argv=None, ai=None):
     said = sum(bool(s["said"]) for s in test.sentences)
     print(f"{len(test.sentences)} recordings: {said} with a taught word, {len(test.sentences) - said} without. "
           f"{len(jobs)} requests, about ₹{sum(j['rupees'] for j in jobs):.2f}.")
+    if args.test == "pilot" and said < PILOT_SENTENCES:
+        print(f"PROTOCOL.md asks for {PILOT_SENTENCES} with a taught word, so {PILOT_SENTENCES - said} are missing.")
     if not args.go:
         return print("Nothing was sent. Add --go to send them.")
     ai = ai or connect()
