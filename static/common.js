@@ -57,6 +57,10 @@ export function postAudio(path, blob, fields = {}) {
   return api(path, { method: "POST", body: form });
 }
 
+// Some hosts stop working once they have answered, so the page asks for the rest of the work in a request of its own.
+// what is "stories" or "words". If this page closes too early, the grandchild's page asks again.
+export const finish = (what, id) => fetch(`${base}/${what}/${id}/work`, { method: "POST", keepalive: true }).catch(() => {});
+
 let noticeTimer;
 export function notice(text) {
   const el = document.getElementById("notice");
@@ -69,6 +73,8 @@ export function notice(text) {
 export const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 export const date = (iso) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 export const day = (iso) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+export const sampleBar = () => h("p", { class: "practice" },
+  "A sample family, just for you. This Nani is a Sarvam computer voice, and the captions are what Sarvam wrote, mistakes included.");
 export const practiceBar = () => h("p", { class: "practice" },
   "Practice mode: no Sarvam key found, so captions are samples and voices are a chime.");
 

@@ -2,7 +2,7 @@ import { startRecording } from "./recorder.js";
 import { aiState, didSheSayIt, grandchildState, stageText, wordCard } from "./card.js";
 import { evidence } from "./evidence.js";
 import { reportCard } from "./report.js";
-import { api, app, base, clip, clock, date, h, hush, icon, notice, post, postAudio, practiceBar, remove, side, sound, sure } from "./common.js";
+import { api, app, base, clip, clock, date, finish, h, hush, icon, notice, post, postAudio, practiceBar, remove, sampleBar, side, sound, sure } from "./common.js";
 
 // ---- Setup ----
 
@@ -34,12 +34,18 @@ async function setup() {
       h("div", { class: "choices" }, [["Female", "A woman's voice"], ["Male", "A man's voice"]].map(([v, text], i) =>
         h("label", {}, h("input", { type: "radio", name: "voice", value: v, checked: i === 0 }), h("span", {}, text))))),
     button);
+  const sample = h("button", { class: "secondary", onclick: async () => {
+    sample.disabled = true;
+    try { location.href = (await post("/api/sample")).kid_link; }
+    catch (error) { notice(error.message); sample.disabled = false; }
+  } }, "Try a sample family");
   app.replaceChildren(...[config.practice && practiceBar(), h("main", { class: "setup" },
     h("section", { class: "pitch" },
       h("h1", {}, "Every family speaks a language of its own."),
       h("p", { class: "motto" }, "One teacher. Two students."),
       h("p", {}, "Your grandmother says an old word in a story. She explains it in her own voice. Then you learn to say it, and the AI is told to listen for it."),
       h("p", {}, "She only listens, talks and presses coloured buttons, in Telugu, Hindi, Tamil or Bengali."),
+      sample,
       h("p", {}, h("a", { href: "/test" }, "How we test whether the AI learns"))),
     h("section", { class: "letter" }, form))].filter(Boolean));
 }
@@ -130,7 +136,7 @@ async function elder() {
   // Phones stay silent until the screen is touched, so the first screen is one button and nothing else.
   function welcome() {
     if (!state.ready) {
-      return show(h("p", {}, "For the family: this isn't ready yet. In the Sarvam account, switch off Model training and set Model APIs to No retention. Then add SARVAM_TRAINING_OFF=yes and SARVAM_NO_RETENTION=yes to .env and restart. Nothing is recorded before that."));
+      return show(h("p", {}, "For the family: this isn't ready yet. In the Sarvam account, switch off Model training and set Model APIs to No retention. Then add SARVAM_TRAINING_OFF=yes and SARVAM_NO_RETENTION=yes to the app's settings (.env on a computer, Environment Variables on Vercel) and restart it. Nothing is recorded before that."));
     }
     show(button("play", "start", state.guide.daily, () => { home(); }));
   }
@@ -166,6 +172,7 @@ async function elder() {
     const sent = await deliver(() => post(`${base}/prompts/${prompt.id}/answer`, { yes }));
     if (!sent) return;
     state.prompts = sent.prompts;
+    if (sent.approved) finish("words", sent.approved);
     if (prompt.kind === "try") {
       show(h("span", { class: "disc done" }, icon("check")));
       await speak(guide("noted"));
@@ -201,12 +208,12 @@ async function elder() {
   async function record(prompt) {
     hush();
     const time = h("p", { class: "time" }, "0:00");
-    const stop = button("stop", "record live", state.guide.howto, () => finish(prompt));
+    const stop = button("stop", "record live", state.guide.howto, () => stopRecording(prompt));
     try {
       recorder = await startRecording({
         onLevel: (v) => stop.style.setProperty("--level", v.toFixed(2)),
         onTime: (s) => { time.textContent = clock(s); },
-        onLimit: () => finish(prompt),
+        onLimit: () => stopRecording(prompt),
       });
     } catch (error) {
       console.warn("Microphone", error);
@@ -217,7 +224,7 @@ async function elder() {
     show(stop, time);
   }
 
-  async function finish(prompt) {
+  async function stopRecording(prompt) {
     if (!recorder) return;
     const current = recorder;
     recorder = null;
@@ -233,7 +240,8 @@ async function elder() {
 
   // Sends by itself, so there is no "send" step to understand. The recording is kept until it arrives.
   async function send(prompt) {
-    await deliver(() => postAudio(`${base}/stories`, recording.blob, { prompt_id: prompt?.id }));
+    const { id } = await deliver(() => postAudio(`${base}/stories`, recording.blob, { prompt_id: prompt?.id }));
+    finish("stories", id);
     recording = null;
     show(h("span", { class: "disc done" }, icon("check")));
     state.prompts = state.prompts.filter((p) => p !== prompt);
@@ -309,9 +317,9 @@ async function call() {
 
   // Records until they have talked and then gone quiet. Resolves to null if they never spoke.
   async function listen(patience) {
-    let level = 0, loudFor = 0, quietFor = 0, talked = false, last = 0, finish;
+    let level = 0, loudFor = 0, quietFor = 0, talked = false, last = 0, end;
     const quietest = []; // the lowest level in each of the last 10 seconds
-    const ended = new Promise((resolve) => { finish = resolve; });
+    const ended = new Promise((resolve) => { end = resolve; });
     recorder = await startRecording({
       onLevel: (v) => { level += (v - level) * 0.05; }, // smoothed over about a tenth of a second
       onTime: (s) => {
@@ -326,11 +334,11 @@ async function call() {
         const room = Math.min(...quietest.filter((v) => v !== undefined));
         if (level > Math.max(0.04, Math.min(0.25, room * 2.5))) { loudFor += step; quietFor = 0; } else quietFor += step;
         if (loudFor > 0.4) talked = true;
-        if (talked ? quietFor > QUIET_AFTER_TALK : s > patience) finish();
+        if (talked ? quietFor > QUIET_AFTER_TALK : s > patience) end();
       },
-      onLimit: () => finish(),
+      onLimit: () => end(),
     });
-    stopWaiting = finish;
+    stopWaiting = end;
     await ended;
     const current = recorder;
     recorder = null;
@@ -362,13 +370,13 @@ async function call() {
     if (!recording) { await say("bye_empty"); return hangUp("Call ended. Nothing was recorded."); }
     // Hanging up is a normal way to finish, so what was said is still sent.
     const sending = postAudio(`${base}/stories`, recording.blob, { prompt_id: prompt?.id });
-    sending.catch(() => {});
+    sending.then((story) => finish("stories", story.id)).catch(() => {});
     await say("bye");
     try { await sending; hangUp(`Call ended. ${state.kid_name} can hear the story now.`); }
     catch (error) {
       live = false;
       const retry = h("button", { class: "quiet", onclick: async () => {
-        try { await postAudio(`${base}/stories`, recording.blob, { prompt_id: prompt?.id }); hangUp("The story is saved now."); }
+        try { finish("stories", (await postAudio(`${base}/stories`, recording.blob, { prompt_id: prompt?.id })).id); hangUp("The story is saved now."); }
         catch (e) { notice(e.message); }
       } }, "Save again");
       app.replaceChildren(h("main", {}, caller, h("p", { class: "words" }, `The call was recorded but not saved. ${error.message}`), retry));
@@ -402,7 +410,7 @@ async function grandchild() {
   };
   const tabs = ["words", "stories"].map((name) => h("a", { href: `#${name}` }, name === "words" ? "Words" : "Stories"));
   const listInfo = h("details", { class: "told" });
-  app.replaceChildren(...[state.practice && practiceBar(),
+  app.replaceChildren(...[state.practice && practiceBar(), state.sample && sampleBar(),
     h("header", {}, h("b", { class: "brand" }, "Hello Nani"), h("nav", {}, tabs),
       h("div", { class: "actions" }, h("button", { class: "secondary", onclick: copyLink }, `Copy ${elder}'s link`),
         h("a", { class: "primary", href: state.call_link, target: "_blank", rel: "noopener" }, icon("phone"), "Practice call"))),
@@ -444,7 +452,7 @@ async function grandchild() {
     setup.replaceChildren(...[
       state.ready && !state.consent_at && h("p", {}, `${elder} hasn't agreed to be recorded yet. Open the link on ${elder}'s phone. It says aloud what happens to the recordings, and ${elder} presses green to agree. `,
         h("button", { class: "link", onclick: copyLink }, `Copy ${elder}'s link`)),
-      !state.ready && h("p", {}, "Nothing is sent to Sarvam yet. First, in the Sarvam account, switch off Model training and set Model APIs to No retention. Then add SARVAM_TRAINING_OFF=yes and SARVAM_NO_RETENTION=yes to .env and restart."),
+      !state.ready && h("p", {}, "Nothing is sent to Sarvam yet. First, in the Sarvam account, switch off Model training and set Model APIs to No retention. Then add SARVAM_TRAINING_OFF=yes and SARVAM_NO_RETENTION=yes to the app's settings (.env on a computer, Environment Variables on Vercel) and restart it."),
     ].filter(Boolean));
   }
 
@@ -704,9 +712,23 @@ async function grandchild() {
       text, h("div", { class: "actions" }, voice, send));
   }
 
+  // What a server could not finish after answering: captions, and the question for a word that was just approved.
+  const asked = new Set();
+  let finishing = false;
+  async function finishWaiting() {
+    const story = state.stories.find((s) => s.status === "working");
+    const word = state.words.find((w) => w.approved_at && !w.question && !w.finished_at && !asked.has(w.id));
+    if (finishing || !state.ready || !state.consent_at || !story && !word) return;
+    finishing = true;
+    if (word) asked.add(word.id);
+    await (story ? finish("stories", story.id) : finish("words", word.id));
+    finishing = false;
+  }
+
   async function refresh(redraw = false) {
     const approvedBefore = new Set(state.words.filter((w) => w.approved_at).map((w) => w.id));
     state = await api(base);
+    finishWaiting();
     justApproved = state.words.find((w) => w.approved_at && !approvedBefore.has(w.id))?.id ?? justApproved;
     drawList();
     drawTodo();
@@ -723,7 +745,7 @@ async function grandchild() {
   function privacy() {
     const consent = h("p", {});
     const box = h("details", { class: "privacy", ontoggle: draw }, h("summary", {}, "Privacy and deleting"), consent,
-      h("p", {}, `Recordings are kept on the computer that runs this app, and sent to Sarvam to be written down and translated. ${state.kid_name}'s practice recordings stay in the family. Anyone who has a link can use it, so share it with nobody else.`),
+      h("p", {}, `Recordings are kept by this app, on its own computer or in its database, and sent to Sarvam to be written down and translated. ${state.kid_name}'s practice recordings stay in the family. Anyone who has a link can use it, so share it with nobody else.`),
       h("div", { class: "actions" },
         h("button", { class: "danger", onclick: async (e) => {
           if (await sure(`Delete everything: every recording, word, reply and link for ${elder} and ${state.kid_name}? This can't be undone, and it can't reach copies that Sarvam may keep.`, "Delete everything", "Keep everything")) {

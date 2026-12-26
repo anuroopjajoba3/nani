@@ -78,7 +78,9 @@ SCHEMA = """
 # Columns that came after a table was first made. Columns are only ever added, so the version of the app before
 # them still runs on the same file.
 ADDED = {
-    "families": {"elder_gender": "TEXT NOT NULL DEFAULT 'Female'", "consent_at": "TEXT"},
+    "families": {"elder_gender": "TEXT NOT NULL DEFAULT 'Female'", "consent_at": "TEXT",
+                 "sample": "INTEGER NOT NULL DEFAULT 0"},  # 1 for a visitor's copy of the sample family
+    "stories": {"claimed_at": "TEXT"},  # when the work on its captions last began
     "prompts": {"about": "INTEGER"},  # the word, spelling or try that the question is about
     "words": {
         "heard_as": "TEXT", "clip_start": "REAL", "clip_end": "REAL",  # what the AI first wrote, and where she says it
@@ -86,6 +88,7 @@ ADDED = {
         "approved_at": "TEXT",  # when the elder said yes to a spelling
         "off_list_at": "TEXT",  # when the family took it off the AI's list
         "question": "TEXT", "asked_at": "TEXT",  # for the phone call, and when the grandchild says they asked it
+        "finished_at": "TEXT",  # when the work on that question and the English letters began
     },
 }
 
@@ -107,7 +110,7 @@ def result(attempt):
                            None if attempt["verdict"] is None else attempt["verdict"] == "said")
 
 
-def by_word(con, table, family_id, where="1"):
+def by_word(con, table, family_id, where="1=1"):
     rows = defaultdict(list)
     for row in con.execute(f"SELECT x.* FROM {table} x JOIN words w ON w.id = x.word_id "
                            f"WHERE w.family_id=? AND {where} ORDER BY x.id", (family_id,)):

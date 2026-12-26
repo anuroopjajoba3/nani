@@ -2,6 +2,7 @@
 import array
 import importlib
 import math
+import os
 import sys
 import time
 from pathlib import Path
@@ -10,6 +11,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import audio  # noqa: E402
+
+# The same tests run on Postgres when this names a throwaway database. Everything in it is erased.
+TEST_DATABASE = os.environ.get("NANI_TEST_DATABASE")
 
 
 def speech(seconds, quiet=()):
@@ -24,7 +28,18 @@ def app(monkeypatch, tmp_path):
     monkeypatch.setenv("NANI_DATA", str(tmp_path))
     monkeypatch.setenv("SARVAM_API_KEY", "")  # an empty value also stops .env from being used
     sys.modules.pop("app", None)
-    return importlib.import_module("app")
+    if TEST_DATABASE:  # start each test with an empty database
+        import psycopg
+        with psycopg.connect(TEST_DATABASE, autocommit=True) as con:
+            con.execute("DROP SCHEMA public CASCADE")
+            con.execute("CREATE SCHEMA public")
+        monkeypatch.setenv("DATABASE_URL", TEST_DATABASE)
+    else:
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+    module = importlib.import_module("app")
+    yield module
+    if TEST_DATABASE and module.kept.pool:
+        module.kept.pool.close()
 
 
 @pytest.fixture
@@ -282,3 +297,43 @@ def test_made_up_words_are_dropped():
                                      {"word": "తిరగలి", "line": 0, "guess": "not in the line"},
                                      {"word": "రోలు", "line": 7, "guess": "no such line"}]}
     assert [w["word"] for w in ai.find_words(["రోలు లో దంచేది."], "te-IN")] == ["రోలు"]
+
+
+def test_a_story_waits_for_the_page_on_vercel(app, client, family, monkeypatch):
+    monkeypatch.setattr(app.storage, "ON_VERCEL", True)
+    kid, elder = family()
+    story = record(client, elder).json()["id"]
+    time.sleep(0.3)
+    assert client.get(kid).json()["stories"][0]["status"] == "working"
+    assert client.post(f"{family()[0]}/stories/{story}/work").status_code == 404
+    assert client.post(f"{kid}/stories/{story}/work").status_code == 200
+    assert client.get(kid).json()["stories"][0]["status"] == "ready"
+
+
+def test_a_story_is_only_worked_on_once(app, client, family, monkeypatch):
+    monkeypatch.setattr(app.storage, "ON_VERCEL", True)
+    kid, elder = family()
+    story = record(client, elder).json()["id"]
+    runs = []
+    monkeypatch.setattr(app, "process", runs.append)
+    for _ in range(2):
+        client.post(f"{elder}/stories/{story}/work")
+    assert runs == [story]
+    with app.db() as con:  # the server died half way, a while ago
+        con.execute("UPDATE stories SET claimed_at='2020-01-01T00:00:00+00:00' WHERE id=?", (story,))
+    client.post(f"{kid}/stories/{story}/work")
+    assert runs == [story, story]
+
+
+def test_the_longest_recording_fits_through_vercel(client, family):
+    _, elder = family()
+    recording = audio.write_wav(speech(audio.MAX_SECONDS + 1))
+    assert len(recording) + 2000 < 4_500_000
+    assert client.post(f"{elder}/stories", files={"audio": recording}).status_code == 200
+
+
+def test_without_a_database_vercel_says_what_to_do(app, client, monkeypatch):
+    monkeypatch.setattr(app, "db", app.storage.Missing().db)
+    assert client.get("/").status_code == 200
+    answer = client.post("/api/sample")
+    assert answer.status_code == 503 and "Storage" in answer.json()["detail"]

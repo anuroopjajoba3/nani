@@ -86,7 +86,17 @@ Open http://localhost:8000. Without a key the app runs in practice mode: caption
 | `NANI_DAILY_LIMIT` | How many recordings and messages the server takes in a day, 300 unless you change it, so a leaked link can't use up your credits |
 | `NANI_DATA` | Where recordings and the database are kept, `data/` unless you change it |
 
-Phones allow the microphone only on `https://` addresses, so to use it on a phone, put it on a host with HTTPS.
+Phones allow the microphone only on `https://` addresses, so to use it on a phone, put it online as below.
+
+"Try a sample family" on the first page opens a private copy of a ready-made family, so anyone can look around without recording. Its Nani is a Sarvam voice. The app and Sarvam really produced its captions, words and report cards. `sample/make.py` made it. We changed one thing by hand: చేతితో came back in English letters as "hathitho", so we wrote "chetitho".
+
+## Put it online with Vercel
+
+1. On [vercel.com/new](https://vercel.com/new), import this repository. Under Environment Variables, add `SARVAM_API_KEY`, and the other names from the table above that you want. Deploy.
+2. In the project, open Storage, create a **Neon** Postgres database and connect it to the project. Keep the credentials on "Long-lived secrets". This adds `DATABASE_URL`.
+3. Under Deployments, choose Redeploy, so the app starts with the database.
+
+A Vercel server keeps no files and stops once it has answered. So with `DATABASE_URL` set, families and recordings are both kept in Postgres, and the pages ask for the captions in a request of their own. Vercel takes at most 4.5 MB at a time, so a recording can be 2 minutes 15 seconds long.
 
 ## Upgrade, and go back
 
@@ -148,7 +158,9 @@ Recordings longer than 28 seconds are cut at natural pauses, because Sarvam take
 ## Files
 
 - `app.py`: the web server, and the steps a story and a word go through
-- `store.py`: the database, and how each student's standing is worked out from what happened
+- `storage.py`: where things are kept: SQLite and a folder on a computer, Postgres on Vercel
+- `sample_family.py`, `sample/`: the ready-made family
+- `store.py`: the tables, and how each student's standing is worked out from what happened
 - `lexicon.py`: which spellings go on the list, when two spellings are the same word, and what a try shows
 - `sarvam.py`: every Sarvam call, and the stand-in for practice mode
 - `letters.py`: how a word sounds, letter by letter, in all four scripts
@@ -165,11 +177,13 @@ Recordings longer than 28 seconds are cut at natural pauses, because Sarvam take
 .venv/bin/python -m pytest
 ```
 
+To run the same tests on Postgres, set `NANI_TEST_DATABASE` to the address of a throwaway database. They erase everything in it.
+
 ## Privacy
 
 - Nobody is recorded until the elder has heard, in their own language, what happens to the recordings, and pressed green on their own phone. Either of them can stop it. Only the elder can start it again.
-- Recordings stay in `data/` and are sent to Sarvam to be written down and translated. The grandchild's recordings of a practised word are never sent.
-- Deleting a recording, a word or the whole family removes it from the disk and the database. It can't reach copies that Sarvam may keep.
+- Recordings stay in `data/`, or in your own Postgres database if the app is online, and are sent to Sarvam to be written down and translated. The grandchild's recordings of a practised word are never sent.
+- Deleting a recording, a word or the whole family removes it from the disk and the database. It can't reach copies that Sarvam may keep, or the backups a database host keeps for a while.
 - A Mac may copy everything on its Desktop to iCloud. The app tells it to leave `data/` out.
 - `data/`, `.env` and audio files stay out of git. The experiment writes only counts and fingerprints outside `data/`.
 - Each family gets two secret links, one for each person. Anyone who has a link can use it.

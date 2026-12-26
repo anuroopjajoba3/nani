@@ -9,3 +9,4 @@ data/
 *.opus
 *.jsonl
 *.db
+!sample/*.wav

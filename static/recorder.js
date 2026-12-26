@@ -1,6 +1,6 @@
 // Records the microphone and returns a 16 kHz mono WAV, the format Sarvam prefers.
 const RATE = 16000;
-export const MAX_SECONDS = 180;
+export const MAX_SECONDS = 135;
 
 export async function startRecording({ onLevel, onTime, onLimit }) {
   const stream = await navigator.mediaDevices.getUserMedia({

@@ -3,6 +3,7 @@
 A stand-in plays Sarvam, so nothing is sent. It mishears రోలు, a stone mortar, unless the word is on the list.
 """
 import json
+import re
 import sqlite3
 import subprocess
 import sys
@@ -15,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import audio  # noqa: E402
 import store  # noqa: E402
 from sarvam import Heard, SarvamError  # noqa: E402
-from test_app import app, client, family, finished, record, speech, word_when  # noqa: E402,F401
+from test_app import TEST_DATABASE, app, client, family, finished, record, speech, word_when  # noqa: E402,F401
 
 STORY = "మా అమ్మ రోట్లో పచ్చడి నూరేది."
 MISHEARD = "మా అమ్మ రోజుల్లో పచ్చడి నూరేది."
@@ -477,15 +478,17 @@ def test_nobody_is_recorded_before_they_agree(nani, app, client, monkeypatch):  
     client.post(f"{nani.elder}/consent", json={"yes": True})
     monkeypatch.setattr(app, "ACCOUNT_READY", False)
     assert record(client, nani.elder).status_code == 503 and client.get(nani.kid).json()["ready"] is False
-    assert not list(app.AUDIO.glob("[0-9a-f]" * 24 + ".wav"))[1:]  # only today's question was ever saved
+    assert not [f for f in everything(app)[1] if not f.startswith("guide-")][1:]  # only today's question was ever saved
 
 
 def everything(app):  # noqa: F811
     """All that the database still says, and every sound that is not a shared instruction."""
     with app.db() as con:
-        tables = [t[0] for t in con.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+        tables = re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", store.SCHEMA)
         rows = {t: [tuple(r) for r in con.execute(f"SELECT * FROM {t}")] for t in tables}
-    return rows, {p.name for p in app.AUDIO.iterdir()}
+        if TEST_DATABASE:
+            return rows, {r[0] for r in con.execute("SELECT name FROM audio")}
+    return rows, {p.name for p in app.kept.audio.iterdir()}
 
 
 def test_deleting_a_word_or_a_recording_takes_everything_made_from_it(nani, app):  # noqa: F811
@@ -512,6 +515,8 @@ def test_deleting_the_family_leaves_nothing(nani, app):  # noqa: F811
     assert nani.client.delete(nani.kid).status_code == 200
     nani.until(lambda: not any(everything(app)[0].values()), "the database was emptied")
     assert not everything(app)[1] and nani.client.get(nani.kid).status_code == 404
+    if TEST_DATABASE:
+        return
     raw = b"".join(p.read_bytes() for p in app.DATA.glob("nani.db*"))
     assert "రోలు".encode() not in raw and "Aarav".encode() not in raw  # overwritten, not just forgotten
 
@@ -538,6 +543,7 @@ OLD_SCHEMA = """
 """
 
 
+@pytest.mark.skipif(bool(TEST_DATABASE), reason="Files from before are SQLite")
 def test_an_older_family_keeps_everything_and_can_carry_on(monkeypatch, tmp_path):
     import importlib
     from fastapi.testclient import TestClient
@@ -580,3 +586,24 @@ def test_a_change_to_the_list_is_a_new_version_and_the_old_one_is_kept(tmp_path)
     assert json.loads(store.current_list(con, 1, "t")["terms"]) == []
     assert [json.loads(r["terms"]) for r in con.execute("SELECT terms FROM vocabularies ORDER BY version")] == [
         ["రోలు"], ["తిరగలి", "రోలు"], []]
+
+
+def test_every_visitor_gets_their_own_sample_family(app, client):
+    first, second = ("/api/f" + client.post("/api/sample").json()["kid_link"][2:] for _ in range(2))
+    family = client.get(first).json()
+    assert family["sample"] and all(s["status"] == "ready" for s in family["stories"])
+    taught = next(w for w in family["words"] if w["stage"] == "approved")
+    assert taught["word"] == "తిరగలి" and taught["meaning_ok_at"] and taught["grandchild"]["state"] == "none"
+    assert [t["story_id"] for t in taught["ai"]["tries"]] == [family["stories"][0]["id"]]
+    assert client.get(f"{first}/audio/prompt/{taught['question']['prompt_id']}").status_code == 200
+    for story in family["stories"]:
+        assert client.get(f"{first}/audio/story/{story['id']}").status_code == 200
+    report = client.get(f"{first}/stories/{family['stories'][0]['id']}/report").json()
+    assert report["model"] == "saaras:v4" and "తిరగలి" in report["taught"]["terms"]
+
+    # What one visitor does, or deletes, changes nothing for the next.
+    assert client.get(f"{second}/audio/story/{family['stories'][0]['id']}").status_code == 404
+    assert client.delete(first).status_code == 200
+    family = client.get(second).json()
+    assert len(family["stories"]) == 3
+    assert client.get(f"{second}/audio/story/{family['stories'][0]['id']}").status_code == 200

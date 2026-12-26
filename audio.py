@@ -9,7 +9,7 @@ import wave
 import lexicon
 
 RATE = 16000
-MAX_SECONDS = 180
+MAX_SECONDS = 135
 MIN_SECONDS = 0.6
 # Sarvam's speech-to-text takes at most 30 seconds per request. Pieces are kept long because
 # people pause in the middle of sentences too, and half a sentence translates badly.
