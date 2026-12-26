@@ -4,6 +4,7 @@ The app uses its real client and its real counters. The stand-in notes what arri
 on their own, what it would have cost.
 """
 import math
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -427,6 +428,16 @@ def test_the_settings_can_be_changed_and_a_mistake_in_them_is_not_a_hole(monkeyp
     purse = budget.Purse()
     assert purse.rupees == {"NANI_RUPEES_TOTAL": 250, "NANI_RUPEES_A_DAY": 150, "NANI_RUPEES_FAMILY": 0, "NANI_RUPEES_VISITOR": 50}
     assert purse.paused and "NANI_RUPEES_A_DAY is not a number" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("value, limit", [("", 1000), ("  ", 1000), ("many", 1000), ("inf", 1000), ("nan", 1000), ("0", 0), ("250", 250)])
+def test_a_setting_that_was_left_empty_does_not_keep_the_app_from_starting(monkeypatch, request, value, limit):
+    monkeypatch.setenv("NANI_DAILY_LIMIT", value)
+    monkeypatch.setenv("NANI_STORAGE_MB", value)
+    monkeypatch.delitem(sys.modules, "storage", raising=False)
+    app = request.getfixturevalue("app")  # noqa: F811
+    assert app.DAILY_LIMIT == limit
+    assert app.storage.STORAGE == (limit if value.strip().isdigit() else 700) * 1_000_000
 
 
 def test_old_counters_go_and_the_total_stays(app):  # noqa: F811

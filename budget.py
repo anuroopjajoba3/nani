@@ -23,6 +23,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 
 from sarvam import RUPEES_A_MINUTE, SarvamError
+from storage import setting
 
 GST = 1.18
 # Sarvam's other published prices, in rupees before GST. Checked on 2026-12-26.
@@ -154,13 +155,7 @@ class Purse:
     db = None  # the app's own database. Without it nothing can be counted, so nothing is sent
 
     def __init__(self):
-        self.rupees = {}
-        for name, usual in RUPEES.items():
-            try:
-                self.rupees[name] = max(0.0, float(os.environ.get(name, "").strip() or usual))
-            except ValueError:
-                print(f"{name} is not a number, so it is {usual}.")
-                self.rupees[name] = usual
+        self.rupees = {name: setting(name, usual) for name, usual in RUPEES.items()}
         self.paused = os.environ.get("NANI_PAUSED", "").strip().lower() == "yes"
 
     def take(self, *rows):

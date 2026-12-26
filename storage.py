@@ -3,17 +3,29 @@
 On a normal computer: a SQLite file and a folder. With DATABASE_URL set, as on Vercel: Postgres, which also holds the
 recordings, because a Vercel server forgets its files and doesn't share them with the other copies of the app.
 """
+import math
 import os
 import re
 import sqlite3
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import store
 
+
+def setting(name, usual):
+    """A number from the settings. One that is empty or misspelt does not keep the app from starting."""
+    with suppress(ValueError):
+        number = float(os.environ.get(name, "").strip() or usual)
+        if math.isfinite(number):
+            return max(0, number)
+    print(f"{name} is not a number, so it is {usual}.")
+    return usual
+
+
 ON_VERCEL = bool(os.environ.get("VERCEL"))
-STORAGE = int(os.environ.get("NANI_STORAGE_MB") or 700) * 1_000_000  # bytes of sound. Neon's free database holds 1 GB
+STORAGE = int(setting("NANI_STORAGE_MB", 700) * 1_000_000)  # bytes of sound. Neon's free database holds 1 GB
 SAMPLE = Path(__file__).parent / "sample"  # the sample family's recordings are part of the app, and never deleted
 
 

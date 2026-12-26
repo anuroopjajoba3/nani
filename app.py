@@ -49,7 +49,7 @@ ATTEMPTS = 3  # how often the work on a story starts again by itself
 A_WORD, A_CALL = 1, 3  # rupees, roughly what is needed once a word is approved, and for a call that is worth beginning
 INDIA = timezone(timedelta(hours=5, minutes=30))
 # How often everybody together can ask for something that needs Sarvam, in a day. What it may cost is in budget.py.
-DAILY_LIMIT = int(os.environ.get("NANI_DAILY_LIMIT", "1000"))
+DAILY_LIMIT = int(storage.setting("NANI_DAILY_LIMIT", 1000))
 ACCOUNT_READY = account_ready()
 
 background = ThreadPoolExecutor(max_workers=2)
