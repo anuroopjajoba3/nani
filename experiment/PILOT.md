@@ -2,7 +2,7 @@
 
 This explains how to collect what [PROTOCOL.md](PROTOCOL.md) asks for. It changes none of the rules. If the two ever disagree, the protocol wins.
 
-You need one elder, a fluent speaker of their language who can write it, a phone, and this Mac.
+You need one elder, a fluent speaker of their language who can write it, a phone, and this Mac. The elder can be any older relative, yours or a friend's, and doesn't have to be with you. Section 4 says how to do it [from far away](#from-far-away).
 
 ## 1. Before anyone records
 
@@ -73,6 +73,15 @@ for f in ~/Downloads/pilot/*; do afconvert -f WAVE -d LEI16@16000 -c 1 "$f" "dat
 ```
 
 **WhatsApp voice notes:** save them on the Mac and put them in `data/experiment/pilot/audio/` as they are.
+
+### From far away
+
+An elder in another city or country can do all of this with WhatsApp voice notes.
+
+1. **Call them first.** Find the 20 words together, by asking what they say at home that a stranger wouldn't understand.
+2. **Ask for their yes.** Send the points from section 1 as a voice note in their own language, ending with "Is that all right?" They answer with a voice note too. Save both in `consent/`.
+3. **Send one question at a time**, without saying the word in it. They answer each one with a single voice note, from a quiet room.
+4. **Save each note on this Mac** and name it as above. Voice notes don't need converting.
 
 ## 5. Write down what was said
 
