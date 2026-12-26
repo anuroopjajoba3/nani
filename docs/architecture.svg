@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 930" role="img" aria-labelledby="t d">
+<title id="t">How Hello Nani fits together</title>
+<desc id="d">Nani teaches a word on an ordinary phone call or on her own page. Hello Nani, an app on Vercel, checks that she agreed, that the request is paid for, and that her yes was clear and hers. Her grandchild practises the word and she marks it. Sarvam's AI gets the word on a list with her next recording, and the family marks what it heard. The word comes back as a question for the next call. Everything is kept in Postgres.</desc>
+<style>
+  text { font-family: "Avenir Next", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; font-size: 18px; fill: #12294a; }
+  .head { font-size: 23px; font-weight: 700; }
+  .name { font-size: 19px; font-weight: 700; }
+  .file { font-size: 15px; fill: #3c5674; }
+  .white, .white tspan { fill: #fff; }
+  .soft { fill: #d5e4f0; }
+  .on { font-size: 17px; font-weight: 600; }
+  .paper { fill: #dfecf5; } .sheet { fill: #f6fafd; } .blue { fill: #173a6b; }
+  .stop { fill: #f2b705; }
+  .lesson { fill: none; stroke: #173a6b; stroke-width: 3.5; }
+  .call { fill: none; stroke: #b92d24; stroke-width: 3.5; stroke-dasharray: 10 6; }
+  .plain { fill: none; stroke: #4f7493; stroke-width: 2.5; }
+  .number { fill: #173a6b; } .digit { font-size: 17px; font-weight: 700; fill: #fff; text-anchor: middle; }
+</style>
+<defs>
+  <marker id="b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#173a6b"/></marker>
+  <marker id="r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#b92d24"/></marker>
+  <marker id="g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#4f7493"/></marker>
+</defs>
+<rect width="1200" height="930" rx="10" fill="#b9d3e6"/>
+
+<!-- The teacher -->
+<rect class="blue" x="30" y="30" width="410" height="170" rx="6"/>
+<text class="head white" x="52" y="68">The teacher: Nani</text>
+<text class="white" x="52" y="102"><tspan>On any phone, she picks up an ordinary call.</tspan><tspan x="52" dy="27">Or on her own page she listens, talks and</tspan><tspan x="52" dy="27">presses green or yellow. She never has</tspan><tspan x="52" dy="27">to read or type.</tspan></text>
+
+<!-- The first student -->
+<rect class="sheet" x="760" y="30" width="410" height="170" rx="6"/>
+<text class="head" x="782" y="68">Student 1: her grandchild</text>
+<text x="782" y="102"><tspan>Rings her, and lays the phone on speaker</tspan><tspan x="782" dy="27">beside a computer. Reads her in English</tspan><tspan x="782" dy="27">as she talks. Practises her words, and</tspan><tspan x="782" dy="27">Nani marks every try.</tspan></text>
+
+<!-- The phone call between them -->
+<path class="call" d="M446 92H754" marker-start="url(#r)" marker-end="url(#r)"/>
+<text class="on" x="600" y="76" text-anchor="middle">an ordinary phone call</text>
+<path class="lesson" d="M754 158H446" marker-end="url(#b)"/>
+<circle class="number" cx="478" cy="132" r="13"/><text class="digit" x="478" y="138">4</text>
+<text class="on" x="500" y="138">the word comes back</text>
+<text class="on" x="500" y="186">as a question to ask her</text>
+
+<!-- The app -->
+<rect class="paper" x="30" y="318" width="1140" height="312" rx="6"/>
+<text class="head" x="52" y="356">Hello Nani</text><text x="180" y="356">one FastAPI app on Vercel</text>
+<path class="lesson" d="M838 350H884" marker-end="url(#b)"/><text x="896" y="356">a lesson</text>
+<path class="call" d="M996 350H1048" marker-end="url(#r)"/><text x="1060" y="356">a live call</text>
+
+<rect class="sheet" x="52" y="376" width="352" height="110"/><rect class="stop" x="52" y="376" width="7" height="110"/>
+<text class="name" x="74" y="404">Has she agreed?</text><text class="file" x="382" y="404" text-anchor="end">consent.py</text>
+<text x="74" y="432"><tspan>Checked before a sound is recorded,</tspan><tspan x="74" dy="25">and again before it goes to Sarvam.</tspan></text>
+
+<rect class="sheet" x="424" y="376" width="352" height="110"/><rect class="stop" x="424" y="376" width="7" height="110"/>
+<text class="name" x="446" y="404">A clear yes, and hers?</text><text class="file" x="754" y="404" text-anchor="end">answers.py</text>
+<text x="446" y="432"><tspan>Only then is a word approved.</tspan><tspan x="446" dy="25">A maybe never is.</tspan></text>
+
+<rect class="sheet" x="796" y="376" width="352" height="110"/><rect class="stop" x="796" y="376" width="7" height="110"/>
+<text class="name" x="818" y="404">Is there money left?</text><text class="file" x="1126" y="404" text-anchor="end">budget.py</text>
+<text x="818" y="432"><tspan>Every request is counted in the</tspan><tspan x="818" dy="25">database before it leaves.</tspan></text>
+
+<rect class="sheet" x="52" y="500" width="352" height="110"/>
+<text class="name" x="74" y="528">Live call</text><text class="file" x="382" y="528" text-anchor="end">live.py, calls.py</text>
+<text x="74" y="556"><tspan>One speaker at a time. Carries on</tspan><tspan x="74" dy="25">when a connection ends or breaks.</tspan></text>
+
+<rect class="sheet" x="424" y="500" width="352" height="110"/>
+<text class="name" x="446" y="528">Stories and words</text><text class="file" x="754" y="528" text-anchor="end">app.py, store.py</text>
+<text x="446" y="556"><tspan>Captions, meanings, practice, and</tspan><tspan x="446" dy="25">a report card for the AI.</tspan></text>
+
+<rect class="sheet" x="796" y="500" width="352" height="110"/>
+<text class="name" x="818" y="528">The family's list</text><text class="file" x="1126" y="528" text-anchor="end">lexicon.py</text>
+<text x="818" y="556"><tspan>At most 50 spellings, and only ones</tspan><tspan x="818" dy="25">that she approved.</tspan></text>
+
+<!-- The teacher and the app -->
+<path class="lesson" d="M120 206V312" marker-end="url(#b)"/>
+<circle class="number" cx="150" cy="238" r="13"/><text class="digit" x="150" y="244">1</text>
+<text class="on" x="172" y="244">She teaches a word: says it in a</text>
+<text class="on" x="172" y="268">story or on a call, explains it, and</text>
+<text class="on" x="172" y="292">says yes when it is read back.</text>
+
+<!-- The first student and the app -->
+<path class="call" d="M810 206V312" marker-start="url(#r)" marker-end="url(#r)"/>
+<text class="on" x="792" y="244" text-anchor="end">live sound and captions,</text>
+<text class="on" x="792" y="268" text-anchor="end">over a WebSocket</text>
+<path class="lesson" d="M900 312V206" marker-end="url(#b)"/>
+<circle class="number" cx="930" cy="238" r="13"/><text class="digit" x="930" y="244">2</text>
+<text class="on" x="952" y="244">The first student</text>
+<text class="on" x="952" y="268">learns to say it.</text>
+
+<!-- The database -->
+<path class="plain" d="M200 636V714" marker-start="url(#g)" marker-end="url(#g)"/>
+<rect class="paper" x="30" y="720" width="350" height="180" rx="6"/>
+<text class="head" x="52" y="758">Postgres on Neon</text>
+<text x="52" y="792"><tspan>Recordings, words, what she</tspan><tspan x="52" dy="27">approved, each version of the list,</tspan><tspan x="52" dy="27">and what was spent. On your own</tspan><tspan x="52" dy="27">computer, SQLite and a folder.</tspan></text>
+
+<!-- The second student -->
+<path class="call" d="M520 636V714" marker-start="url(#r)" marker-end="url(#r)"/>
+<text class="on" x="502" y="672" text-anchor="end">realtime</text>
+<text class="on" x="502" y="696" text-anchor="end">speech to text</text>
+<path class="lesson" d="M640 636V714" marker-end="url(#b)"/>
+<circle class="number" cx="670" cy="666" r="13"/><text class="digit" x="670" y="672">3</text>
+<text class="on" x="692" y="672">The second student is told to listen for it when she</text>
+<text class="on" x="692" y="696">talks again, and the family marks what it heard.</text>
+<rect class="sheet" x="410" y="720" width="760" height="180" rx="6"/>
+<text class="head" x="432" y="758">Student 2: Sarvam's AI</text>
+<text class="name" x="432" y="796">Saaras</text>
+<text x="432" y="824"><tspan>hears her, live and</tspan><tspan x="432" dy="25">recorded, without the</tspan><tspan x="432" dy="25">list and with it</tspan></text>
+<text class="name" x="664" y="796">Sarvam 105B, Mayura</text>
+<text x="664" y="824"><tspan>translate, and write</tspan><tspan x="664" dy="25">down what she explained</tspan></text>
+<text class="name" x="920" y="796">Bulbul</text>
+<text x="920" y="824"><tspan>speaks to her, in her</tspan><tspan x="920" dy="25">own language</tspan></text>
+</svg>
