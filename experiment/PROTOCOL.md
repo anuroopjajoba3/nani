@@ -15,8 +15,8 @@ The two of us who built the app, each with words from our own family. The app is
 We also know what the test is for, and that could help the list without our meaning it to. So:
 
 - One of us asks a question, and the other answers in their own words. Nobody reads a sentence aloud.
-- The one who didn't speak writes down what was said. If they don't know the language, the speaker does it, listening to the recording.
-- A recording is deleted or done again only for a noise, a slip of the tongue, or because nobody can tell what was said. We count how often.
+- The one who didn't speak writes down what was said. If they can't, the speaker does it, listening to the recording.
+- A recording is deleted or done again only for a noise, a slip of the tongue, because nobody can tell what was said, or because it has two taught words or an ending that isn't on the list. We count how often.
 - Nobody looks at a transcript until every sentence of that test has been recorded and written down. After that, no recording or sentence changes.
 
 ## Three kinds of recording, never mixed
@@ -42,13 +42,13 @@ The pilot sends exactly the words that were said, so it shows the best the list 
 
 ## Freezing
 
-`python -m experiment.run heldout --freeze` records a fingerprint (SHA-256) of this file, the code that runs and scores the test, the word lists, the chosen script and both speakers' taught words. That file is committed before anyone records a test sentence. The words themselves stay private, because nicknames are personal. `run.py` will not send held-out recordings if anything has changed since.
+`python -m experiment.run heldout --freeze` records a fingerprint (SHA-256) of this file, the code that runs and scores the test, the word lists, the chosen script, the number of sentences for each word and both speakers' taught words. That file is committed before anyone records a test sentence. The words themselves stay private, because nicknames are personal. `run.py` will not send held-out recordings if anything has changed since.
 
 ## Sunday: the held-out test
 
 Both of us, 10 taught words each.
 
-- **With a taught word:** two or three new sentences for each word, so 40 or 60 in all. Which of the two is fixed before the freeze. Half use the word with an ending, such as రోట్లో for రోలు.
+- **With a taught word:** two or three new sentences for each word, so 40 or 60 in all. The freeze fixes which of the two. Half use the word with an ending, such as రోట్లో for రోలు.
 - **Without one:** 40 new sentences. At least 10 contain a common word that sounds like a taught one, such as రోజు for రోలు.
 
 What was said is written down before anyone sees a transcript. Whether a taught word is in a sentence comes from what was written down, not from the plan.
@@ -130,3 +130,4 @@ So a true improvement can still fail this test, and three sentences for each wor
 - 2026-12-25, before the freeze: when neither method works, we now give the counts. The old line, "The AI still can't hear these words", would be wrong if the list helped but wrote words that nobody said.
 - 2026-12-25, before the freeze and before any real voice was recorded: the speakers are now the two of us. The plan was two elders, but we have none who can record before the deadline. "Who speaks" is new, "elder" became "speaker" wherever it meant the person recorded, and what we say in each case now names whose voices they are. The numbers of words and sentences, the ways of listening, the pass marks and the statistics are the same.
 - 2026-12-25, before the freeze: nothing is sent until the Sarvam account is set to keep nothing. Only training was mentioned before.
+- 2026-12-25, before the freeze: three gaps closed. The rules didn't say what happens to a sentence with two taught words or with an ending that isn't on the list, so it is now done again. The choice of two or three sentences for each word was to be fixed "before the freeze", and is now written down by it. And if a second pilot is needed, the words of the first one can't be used in the held-out test either.

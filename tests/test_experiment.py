@@ -121,6 +121,7 @@ def test_the_held_out_test_from_start_to_finish(lab, tmp_path):
     run.main(["heldout", "--go"], ai=ai)
     result = score.main(["heldout"])
     assert result["sentences"] == 80 and result["left_out"] == 0 and result["as_frozen"]
+    assert "not elders" in result["voices"]  # the page that shows a result must say whose voices these are
     assert result["arms"]["standard"]["recall"]["heard"] == 10 and result["arms"]["family"]["recall"]["heard"] == 40
     assert result["comparisons"]["family_against_standard"]["recall"] | {"range": 0} == {
         "rise": 0.75, "range": 0, "fixed": 30, "broken": 0, "p": 0.0}
@@ -291,6 +292,7 @@ def test_a_table_saved_by_excel_reads_the_same(desk):
     ("words.csv", lambda t: t.replace(",rotlo", ",రోట్లో"), "utf-8", "row 3: the roman column is for English letters"),
     ("words.csv", lambda t: t.replace("e1,రోలు,రోట్లో", "e2,రోలు,రోట్లో"), "utf-8", "row 3: its speaker"),
     ("words.csv", lambda t: t.replace("రోలు,రోట్లో", "రోలు,"), "utf-8", "row 3: it needs a word and a spelling"),
+    ("speakers.csv", lambda t: t.replace("te-IN", "Telugu"), "utf-8", "row 2: the language must be one of te-IN"),
     ("speakers.csv", lambda t: t.replace(",", ";"), "utf-8", "commas between them: speaker, language, consent")])
 def test_a_table_that_was_damaged_is_never_used(desk, only, change, encoding, reason):
     with pytest.raises(run.Problem, match=reason) as caught:
@@ -330,7 +332,42 @@ def test_the_folder_starts_empty_and_is_never_overwritten(lab, tmp_path):
 def test_missing_sentences_are_pointed_out(lab, capsys):
     lab("pilot", words=12, each=1, without=2, speakers=("e1",))
     run.main(["pilot"])
-    assert "so 8 are missing" in capsys.readouterr().out
+    assert "Still missing, by PROTOCOL.md: 8 with a taught word." in capsys.readouterr().out
+    lab("heldout", words=10, each=2, without=18, prefix="మాట")
+    run.main(["heldout", "--freeze"])  # which asks for three sentences for each word, unless it is told two
+    run.main(["heldout"])
+    assert "Still missing, by PROTOCOL.md: 20 with a taught word and 4 without one." in capsys.readouterr().out
+    run.main(["heldout", "--freeze", "--each", "2"])
+    run.main(["heldout"])
+    assert "Still missing, by PROTOCOL.md: 4 without one." in capsys.readouterr().out
+
+
+def test_a_word_said_too_often_does_not_hide_one_said_too_little(lab, capsys):
+    lab("heldout", words=10, each=2, without=20)
+    table = run.folder("heldout") / "sentences.csv"
+    text = table.read_text(encoding="utf-8")
+    table.write_text(text.replace("పదంe10,మా అమ్మ పదంe10 ", "పదంe11,మా అమ్మ పదంe11 "), encoding="utf-8")
+    run.main(["heldout", "--freeze", "--each", "2"])
+    run.main(["heldout"])
+    assert "Still missing, by PROTOCOL.md: 1 with a taught word." in capsys.readouterr().out
+
+
+def test_a_second_pilot_never_loses_the_first(lab, capsys):
+    lab("pilot", words=2, each=1, without=1, speakers=("e1",))
+    kept = {p.name: p.read_bytes() for p in run.folder("pilot").rglob("*") if p.is_file()}
+    run.main(["pilot", "--again"])
+    assert {p.name: p.read_bytes() for p in run.folder("pilot-1").rglob("*") if p.is_file()} == kept
+    assert run.read_table(run.folder("pilot") / "words.csv") == []
+    lab("pilot", words=2, each=1, without=1, speakers=("e1",), prefix="మాట")
+    run.main(["pilot", "--again"])
+    assert run.folder("pilot-1").exists() and run.folder("pilot-2").exists()
+    # The words of every pilot are out of bounds in the held-out test, not only those of the last one.
+    for prefix in ("పదం", "మాట"):
+        lab("heldout", words=1, prefix=prefix)
+        with pytest.raises(run.Problem, match="were in the pilot"):
+            run.main(["heldout", "--freeze"])
+    with pytest.raises(run.Problem, match="Only the pilot"):
+        run.main(["heldout", "--again"])
 
 
 def test_the_length_of_a_voice_note_is_read_from_the_file():

@@ -1,8 +1,10 @@
 """Sends the recordings of a test to Sarvam, the way PROTOCOL.md describes.
 
-    python -m experiment.run pilot --init                       make the folder and the empty tables to fill in
+    python -m experiment.record pilot                           record on this Mac, on a page that fills in the tables
+    python -m experiment.run pilot --init                       or only make the empty tables, to fill in by hand
     python -m experiment.run pilot                              check everything and show the cost; nothing is sent
     python -m experiment.run pilot --go                         send the pilot recordings
+    python -m experiment.run pilot --again                      put this pilot aside and start one with other words
     python -m experiment.run heldout --freeze --script native   fix the words and rules, before anyone records
     python -m experiment.run heldout --go                       send the held-out recordings
 
@@ -20,12 +22,14 @@ import struct
 import sys
 import threading
 import wave
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from itertools import zip_longest
 from pathlib import Path
 
 import lexicon
+from languages import LANGUAGES
 from sarvam import ACCOUNT_FIRST, RUPEES_A_MINUTE, Practice, SarvamError, account_ready, connect, load_env
 from store import keep_out_of_icloud
 
@@ -44,7 +48,7 @@ TABLES = {
     "sentences.csv": ("file", "speaker", "said", "reference"),
 }
 HER_WORDS = {"word", "spelling", "said", "reference"}  # columns that must have letters in them
-PILOT_SENTENCES = 20  # with a taught word, as PROTOCOL.md asks
+PILOT_SENTENCES, WORDS, WITHOUT = 20, 20, 40  # what PROTOCOL.md asks for: the pilot's, then the held-out test's
 
 
 class Problem(Exception):
@@ -86,6 +90,27 @@ def read_table(path):
     except UnicodeDecodeError:
         raise Problem(f"{path.name}: {lost}") from None
     return [row for row in rows if any(row.values())]
+
+
+def write_table(path, rows):
+    """Replaces a table in one step, so that a crash can't leave half of one."""
+    out = io.StringIO()
+    table = csv.DictWriter(out, TABLES[path.name], extrasaction="ignore")
+    table.writeheader()
+    table.writerows(rows)
+    fresh = path.with_suffix(".new")
+    fresh.write_text(out.getvalue(), encoding="utf-8-sig", newline="")  # the mark that Excel knows UTF-8 by
+    fresh.replace(path)
+
+
+def prepare(name):
+    """The private folder of one test, with empty tables where there are none yet."""
+    for part in ("audio", "consent"):
+        (folder(name) / part).mkdir(parents=True, exist_ok=True)
+    keep_out_of_icloud(folder(name).parent.parent)
+    for table in TABLES:
+        if not (folder(name) / table).exists():
+            write_table(folder(name) / table, [])
 
 
 def listed(text):
@@ -143,6 +168,8 @@ class Test:
         self.speakers = {s["speaker"]: s for s in read_table(self.folder / "speakers.csv")}
         for s in self.speakers.values():
             s["consent"] = plain_date(s["consent"])
+            if s["language"] not in LANGUAGES:
+                raise Problem(f"speakers.csv, row {s.number}: the language must be one of {', '.join(LANGUAGES)}.")
         self.words = read_table(self.folder / "words.csv")
         for w in self.words:
             if w["speaker"] not in self.speakers:
@@ -243,6 +270,27 @@ class Test:
         return jobs
 
 
+def missing(test):
+    """How many sentences PROTOCOL.md still asks for: those with a taught word, and those without."""
+    said = [(s["speaker"], lexicon.key(w["word"])) for s in test.sentences for w in test.mine(s["speaker"])
+            if s["said"] and lexicon.key(w["spelling"]) == lexicon.key(s["said"])]
+    if test.name == "pilot":
+        return max(0, PILOT_SENTENCES - len(said)), 0
+    each = read_frozen()["each"]  # a word with one sentence too many doesn't make up for a word with one too few
+    return (each * WORDS - sum(min(each, n) for n in Counter(said).values()),
+            max(0, WITHOUT - (len(test.sentences) - len(said))))
+
+
+def summary(test, jobs):
+    """What a test holds and would cost, and what is missing."""
+    said = sum(bool(s["said"]) for s in test.sentences)
+    text = (f"{len(test.sentences)} recordings: {said} with a taught word, {len(test.sentences) - said} without. "
+            f"{len(jobs)} requests, about ₹{sum(j['rupees'] for j in jobs):.2f}.")
+    if lacking := [f"{n} {kind}" for n, kind in zip(missing(test), ("with a taught word", "without one")) if n]:
+        text += f"\nStill missing, by PROTOCOL.md: {' and '.join(lacking)}."
+    return text
+
+
 def fingerprint(test, script):
     """What must not change once it is frozen. The words are private, so only their fingerprint is written down."""
     rules = [HERE / "PROTOCOL.md", HERE / "run.py", HERE / "score.py", HERE.parent / "lexicon.py",
@@ -267,7 +315,7 @@ def check_ready(test, script):
         except ValueError:
             raise Problem(f"speakers.csv, row {s.number}: there is no consent date. Ask first, then write it as 2026-12-26.") from None
         if not account_ready():
-            raise Problem(f"{ACCOUNT_FIRST} No elder's voice is sent before that.")
+            raise Problem(f"{ACCOUNT_FIRST} Nobody's voice is sent before that.")
     if test.name != "heldout":
         return
     frozen, now = read_frozen(), fingerprint(test, script)
@@ -279,13 +327,12 @@ def check_ready(test, script):
 
 
 def check_apart(test):
-    """Nothing from the pilot may come back in the held-out test."""
-    if not (folder("pilot") / "words.csv").exists():
-        return
-    pilot = {lexicon.key(w["word"]) for w in read_table(folder("pilot") / "words.csv")}
-    if both := [str(w.number) for w in test.words if lexicon.key(w["word"]) in pilot]:
+    """Nothing from a pilot may come back in the held-out test."""
+    pilots = [p.parent for p in sorted(folder("pilot").parent.glob("pilot*/words.csv"))]
+    known = {lexicon.key(w["word"]) for place in pilots for w in read_table(place / "words.csv")}
+    if both := [str(w.number) for w in test.words if lexicon.key(w["word"]) in known]:
         raise Problem(f"These rows of words.csv were in the pilot, so they cannot be used again: {', '.join(both)}.")
-    heard = {sha(ordinary(p.read_bytes())) for p in (folder("pilot") / "audio").glob("*") if p.is_file()}
+    heard = {sha(ordinary(p.read_bytes())) for place in pilots for p in (place / "audio").glob("*") if p.is_file()}
     if used := [f for f, d in test.audio.items() if sha(d) in heard]:
         raise Problem(f"These recordings were in the pilot: {', '.join(used)}.")
 
@@ -347,21 +394,24 @@ def main(argv=None, ai=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("test", choices=ARMS)
     parser.add_argument("--init", action="store_true", help="make the folder and empty tables")
+    parser.add_argument("--again", action="store_true", help="put this pilot aside and start another")
     parser.add_argument("--freeze", action="store_true", help="fix the words and rules of the held-out test")
+    parser.add_argument("--each", type=int, choices=(2, 3), default=3, help="sentences for each word in the held-out test")
     parser.add_argument("--script", choices=("native", "roman"), default="native", help="the script the pilot chose")
     parser.add_argument("--go", action="store_true", help="send the recordings")
     parser.add_argument("--budget", type=float, default=30, help="most rupees to spend on this test")
     args = parser.parse_args(argv)
     load_env()
     if args.init:
-        for part in ("audio", "consent"):
-            (folder(args.test) / part).mkdir(parents=True, exist_ok=True)
-        keep_out_of_icloud(folder(args.test).parent.parent)
-        for name, columns in TABLES.items():
-            path = folder(args.test) / name
-            if not path.exists():
-                path.write_text(",".join(columns) + "\n", encoding="utf-8-sig")  # the mark that Excel knows UTF-8 by
+        prepare(args.test)
         return print(f"Fill in the three tables in {folder(args.test)}, and put the recordings in audio/.")
+    if args.again:
+        if args.test != "pilot":
+            raise Problem("Only the pilot can be done again.")
+        aside = folder(f"pilot-{1 + len(list(folder('pilot').parent.glob('pilot-*')))}")
+        folder("pilot").rename(aside)
+        prepare("pilot")
+        return print(f"The old pilot is kept in {aside}, and its words can't be used in the held-out test. A new one can start.")
     if args.freeze:
         if args.test != "heldout":
             raise Problem("Only the held-out test is frozen.")
@@ -369,18 +419,14 @@ def main(argv=None, ai=None):
         check_apart(test)
         for speaker in test.speakers:
             test.lists(speaker, args.script)
-        frozen = fingerprint(test, args.script) | {"at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        frozen = fingerprint(test, args.script) | {"each": args.each, "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         FROZEN.write_text(json.dumps(frozen, indent=1) + "\n")
         return print("Frozen in experiment/frozen.json. Commit it before anyone records a test sentence.")
     script = read_frozen()["script"] if args.test == "heldout" else args.script
     test = Test(args.test)
     check_ready(test, script)
     jobs = test.jobs(script)
-    said = sum(bool(s["said"]) for s in test.sentences)
-    print(f"{len(test.sentences)} recordings: {said} with a taught word, {len(test.sentences) - said} without. "
-          f"{len(jobs)} requests, about ₹{sum(j['rupees'] for j in jobs):.2f}.")
-    if args.test == "pilot" and said < PILOT_SENTENCES:
-        print(f"PROTOCOL.md asks for {PILOT_SENTENCES} with a taught word, so {PILOT_SENTENCES - said} are missing.")
+    print(summary(test, jobs))
     if not args.go:
         return print("Nothing was sent. Add --go to send them.")
     ai = ai or connect()
