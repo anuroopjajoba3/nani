@@ -116,17 +116,17 @@ Both use a computer voice, so nobody's recording is sent.
 The rules are in [experiment/PROTOCOL.md](experiment/PROTOCOL.md), and [experiment/PILOT.md](experiment/PILOT.md) explains how to collect the recordings. The app is made for elders, but we have none who can record before the deadline, so we record ourselves, and every result says so. The rules were written before any recording for the test, and are frozen before the final one. The app shows the outcome at `/test`, which says so if the test hasn't been run.
 
 ```
-.venv/bin/python -m experiment.run pilot --init                         # empty tables to fill in
+.venv/bin/python -m experiment.record pilot                             # a page on this Mac for recording and writing down
 .venv/bin/python -m experiment.run pilot --go
 .venv/bin/python -m experiment.score pilot                              # go on or stop, and which script to use
 
-.venv/bin/python -m experiment.run heldout --init
-.venv/bin/python -m experiment.run heldout --freeze --script native     # then commit experiment/frozen.json
-.venv/bin/python -m experiment.run heldout --go                         # only after the freeze
+.venv/bin/python -m experiment.record heldout                           # first the words of both speakers
+.venv/bin/python -m experiment.run heldout --freeze --script native     # commit experiment/frozen.json, then record
+.venv/bin/python -m experiment.run heldout --go
 .venv/bin/python -m experiment.score heldout
 ```
 
-Leave out `--go` to see the cost without sending anything.
+Leave out `--go` to see the cost without sending anything. The recording page never sends anything, and it is not part of the app that families use.
 
 ## How Sarvam is used
 
@@ -155,7 +155,7 @@ Recordings longer than 28 seconds are cut at natural pauses, because Sarvam take
 - `languages.py`, `questions.py`, `guide.py`: voices, daily questions, and every line spoken to the elder
 - `audio.py`: reading, cutting and timing recordings
 - `static/`: the screens. `card.js` is the word card, `report.js` the report card, `evidence.js` the test's results
-- `experiment/`: the protocol, the live probe, the runner and the scorer
+- `experiment/`: the protocol, the live probe, the recording page, the runner and the scorer
 - `check_live.py`: the whole exchange against the real APIs
 
 ## Tests
