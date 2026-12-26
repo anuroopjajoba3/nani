@@ -477,8 +477,8 @@ class Probe:
         # Speech costs the most and was checked on its own, so here it is a chime. So is a whole question in English letters.
         nani.ai.speak = lambda text, language, voice: tone()
         nani.ai.roman = lambda text, language: letters.by_rule(text) if " " in text else self.ai.roman(text, language)
-        # The app records nobody until training is switched off in the Sarvam account. Nobody is recorded here.
-        nani.TRAINING_OFF = True
+        # The app records nobody until two settings are changed in the Sarvam account. Nobody is recorded here.
+        nani.ACCOUNT_READY = True
         client = TestClient(nani.app)
         kid = "/api/f/" + client.post("/api/families", json={
             "elder_name": "Ammamma", "elder_gender": "Female", "kid_name": "Anu", "language": "te-IN", "voice": "Female"}

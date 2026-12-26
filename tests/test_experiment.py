@@ -55,6 +55,7 @@ def lab(monkeypatch, tmp_path):
     monkeypatch.setenv("NANI_DATA", str(tmp_path / "data"))
     monkeypatch.setenv("SARVAM_API_KEY", "")
     monkeypatch.setenv("SARVAM_TRAINING_OFF", "yes")
+    monkeypatch.setenv("SARVAM_NO_RETENTION", "yes")
     monkeypatch.setattr(run, "FROZEN", tmp_path / "frozen.json")
     monkeypatch.setattr(run, "RESULTS", tmp_path / "results")
     monkeypatch.setattr(score, "DRAWS", 300)
@@ -196,10 +197,13 @@ def test_the_pilot_cannot_leak_into_the_result(lab):
         run.main(["heldout", "--go"], ai=FakeSarvam(files, with_list))
 
 
-@pytest.mark.parametrize("consent, training, reason", [("", "yes", "no consent date"), ("2026-12-26", "", "Switch off training")])
-def test_no_voice_is_sent_without_consent_and_training_off(lab, monkeypatch, consent, training, reason):
+@pytest.mark.parametrize("consent, training, retention, reason", [
+    ("", "yes", "yes", "no consent date"), ("2026-12-26", "", "yes", "switch off Model training"),
+    ("2026-12-26", "yes", "", "to No retention")])
+def test_no_voice_is_sent_without_consent_and_the_right_settings(lab, monkeypatch, consent, training, retention, reason):
     ai = FakeSarvam(lab("pilot", words=8, each=1, without=0, consent=consent), with_list)
     monkeypatch.setenv("SARVAM_TRAINING_OFF", training)
+    monkeypatch.setenv("SARVAM_NO_RETENTION", retention)
     with pytest.raises(run.Problem, match=reason):
         run.main(["pilot", "--go"], ai=ai)
     assert not ai.calls

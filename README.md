@@ -81,7 +81,8 @@ Open http://localhost:8000. Without a key the app runs in practice mode: caption
 | In `.env` | What it does |
 |---|---|
 | `SARVAM_API_KEY` | Your key. The app also looks for `.env` one folder up |
-| `SARVAM_TRAINING_OFF` | Write `yes` once you have switched off training on your content in the Sarvam account. Until then the app records nobody |
+| `SARVAM_TRAINING_OFF` | Write `yes` once you have switched off Model training in the Sarvam account. Until then the app records nobody |
+| `SARVAM_NO_RETENTION` | Write `yes` once you have set Model APIs to No retention there. Otherwise Sarvam [keeps what it is sent](https://docs.sarvam.ai/api/platform/data-retention). Until then the app records nobody |
 | `NANI_DAILY_LIMIT` | How many recordings and messages the server takes in a day, 300 unless you change it, so a leaked link can't use up your credits |
 | `NANI_DATA` | Where recordings and the database are kept, `data/` unless you change it |
 

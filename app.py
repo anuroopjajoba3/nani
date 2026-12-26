@@ -23,7 +23,7 @@ from audio import BadAudio, caption_lines, cut, read_wav, split_on_pauses, time_
 from guide import GUIDE
 from languages import LANGUAGES, SPEECH
 from questions import CALL_QUESTION, QUESTIONS, USE_QUESTION, WORD_QUESTION
-from sarvam import RUPEES_A_MINUTE, Heard, Practice, SarvamError, connect, load_env
+from sarvam import ACCOUNT_FIRST, RUPEES_A_MINUTE, Heard, Practice, SarvamError, account_ready, connect, load_env
 
 ROOT = Path(__file__).parent
 load_env()
@@ -40,8 +40,7 @@ MAX_TRY = 15  # seconds, for one word
 INDIA = timezone(timedelta(hours=5, minutes=30))
 # Every request below costs credits, so a leaked link cannot drain the account.
 DAILY_LIMIT = int(os.environ.get("NANI_DAILY_LIMIT", "300"))
-# Sarvam learns from what it is sent unless that is switched off in the account. This says that someone did.
-TRAINING_OFF = os.environ.get("SARVAM_TRAINING_OFF", "").strip().lower() == "yes"
+ACCOUNT_READY = account_ready()
 
 background = ThreadPoolExecutor(max_workers=2)
 pieces_pool = ThreadPoolExecutor(max_workers=6)
@@ -123,15 +122,14 @@ def family_for(token, role=None):
 
 def ready():
     """Whether an elder's voice may be sent to Sarvam at all. In practice mode nothing leaves this computer."""
-    return isinstance(ai, Practice) or TRAINING_OFF
+    return isinstance(ai, Practice) or ACCOUNT_READY
 
 
 def check_consent(family):
     if not family["consent_at"]:
         raise HTTPException(403, f"{family['elder_name']} has not agreed to be recorded yet.")
     if not ready():
-        raise HTTPException(503, "Switch off training on your content in the Sarvam account, then add "
-                                 "SARVAM_TRAINING_OFF=yes to .env.")
+        raise HTTPException(503, ACCOUNT_FIRST)
 
 
 def save_audio(data: bytes) -> str:

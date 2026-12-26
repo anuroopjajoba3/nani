@@ -68,7 +68,7 @@ def nani(app, client, family, monkeypatch):  # noqa: F811
     home = Home()
     home.app, home.client, home.ai = app, client, Stub()
     monkeypatch.setattr(app, "ai", home.ai)
-    monkeypatch.setattr(app, "TRAINING_OFF", True)
+    monkeypatch.setattr(app, "ACCOUNT_READY", True)
     home.kid, home.elder = family("te-IN")
 
     def until(check, what):
@@ -475,7 +475,7 @@ def test_nobody_is_recorded_before_they_agree(nani, app, client, monkeypatch):  
     refused = record(client, nani.elder)
     assert refused.status_code == 403 and "agreed" in refused.json()["detail"]
     client.post(f"{nani.elder}/consent", json={"yes": True})
-    monkeypatch.setattr(app, "TRAINING_OFF", False)
+    monkeypatch.setattr(app, "ACCOUNT_READY", False)
     assert record(client, nani.elder).status_code == 503 and client.get(nani.kid).json()["ready"] is False
     assert not list(app.AUDIO.glob("[0-9a-f]" * 24 + ".wav"))[1:]  # only today's question was ever saved
 

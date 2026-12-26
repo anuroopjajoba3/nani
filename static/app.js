@@ -130,7 +130,7 @@ async function elder() {
   // Phones stay silent until the screen is touched, so the first screen is one button and nothing else.
   function welcome() {
     if (!state.ready) {
-      return show(h("p", {}, "For the family: this isn't ready yet. Switch off training on your content in the Sarvam account, then add SARVAM_TRAINING_OFF=yes to .env and restart. Nothing is recorded before that."));
+      return show(h("p", {}, "For the family: this isn't ready yet. In the Sarvam account, switch off Model training and set Model APIs to No retention. Then add SARVAM_TRAINING_OFF=yes and SARVAM_NO_RETENTION=yes to .env and restart. Nothing is recorded before that."));
     }
     show(button("play", "start", state.guide.daily, () => { home(); }));
   }
@@ -444,7 +444,7 @@ async function grandchild() {
     setup.replaceChildren(...[
       state.ready && !state.consent_at && h("p", {}, `${elder} hasn't agreed to be recorded yet. Open the link on ${elder}'s phone. It says aloud what happens to the recordings, and ${elder} presses green to agree. `,
         h("button", { class: "link", onclick: copyLink }, `Copy ${elder}'s link`)),
-      !state.ready && h("p", {}, "Nothing is sent to Sarvam yet. First switch off training on your content in the Sarvam account, then add SARVAM_TRAINING_OFF=yes to .env and restart."),
+      !state.ready && h("p", {}, "Nothing is sent to Sarvam yet. First, in the Sarvam account, switch off Model training and set Model APIs to No retention. Then add SARVAM_TRAINING_OFF=yes and SARVAM_NO_RETENTION=yes to .env and restart."),
     ].filter(Boolean));
   }
 

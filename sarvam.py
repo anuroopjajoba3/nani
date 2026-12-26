@@ -35,6 +35,12 @@ MESSAGES = {
     429: "Sarvam is busy right now. Try again in a minute.",
 }
 
+# Until someone changes this in the account, Sarvam keeps all it is sent, and may learn from it. No request can tell us
+# whether that was done, so two lines in .env say that a person did it.
+ACCOUNT = ("SARVAM_TRAINING_OFF", "SARVAM_NO_RETENTION")
+ACCOUNT_FIRST = ("In the Sarvam account, switch off Model training and set Model APIs to No retention. Then add "
+                 "SARVAM_TRAINING_OFF=yes and SARVAM_NO_RETENTION=yes to .env.")
+
 
 def load_env():
     """Read .env beside the app, or one folder up. Real environment variables win, and a blank line hides nothing."""
@@ -45,6 +51,11 @@ def load_env():
                 value = value.strip().strip("'\"")
                 if value and not name.startswith("#"):
                     os.environ.setdefault(name.strip(), value)
+
+
+def account_ready():
+    """Whether a real person's voice may be sent at all."""
+    return all(os.environ.get(name, "").strip().lower() == "yes" for name in ACCOUNT)
 
 
 class SarvamError(Exception):

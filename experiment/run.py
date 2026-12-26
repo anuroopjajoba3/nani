@@ -26,7 +26,7 @@ from itertools import zip_longest
 from pathlib import Path
 
 import lexicon
-from sarvam import RUPEES_A_MINUTE, Practice, SarvamError, connect, load_env
+from sarvam import ACCOUNT_FIRST, RUPEES_A_MINUTE, Practice, SarvamError, account_ready, connect, load_env
 from store import keep_out_of_icloud
 
 HERE = Path(__file__).parent
@@ -266,9 +266,8 @@ def check_ready(test, script):
             datetime.strptime(s["consent"], "%Y-%m-%d")
         except ValueError:
             raise Problem(f"speakers.csv, row {s.number}: there is no consent date. Ask first, then write it as 2026-12-26.") from None
-        if os.environ.get("SARVAM_TRAINING_OFF", "").lower() != "yes":
-            raise Problem("Switch off training on your content in the Sarvam account, then add "
-                          "SARVAM_TRAINING_OFF=yes to .env. No elder's voice is sent before that.")
+        if not account_ready():
+            raise Problem(f"{ACCOUNT_FIRST} No elder's voice is sent before that.")
     if test.name != "heldout":
         return
     frozen, now = read_frozen(), fingerprint(test, script)
