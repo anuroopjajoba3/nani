@@ -38,6 +38,8 @@ One of us records 20 short sentences, each with one family word. Every recording
 - **Too easy:** if plain listening misses fewer than 6 of the 20, choose harder words (nicknames, village names, words made up at home) and run a new pilot.
 - **Stop** otherwise. Build on the fallback in the last table.
 
+Five more sentences have no family word, only a common one that sounds like one. They don't count towards this decision. They show whether the list also makes Saaras write a family word that nobody said, while the app can still be changed. In the check with computer voices it did so in 3 of 12 such sentences.
+
 The pilot sends exactly the words that were said, so it shows the best the list can do. It is never quoted as a result.
 
 ## Freezing
@@ -107,8 +109,10 @@ So a true improvement can still fail this test, and three sentences for each wor
 
 ## When something goes wrong
 
-- A request gets four attempts. If it still fails, that sentence is left out of every arm. If more than 5% of sentences are lost, we make no claim.
+- A request gets four attempts. If it still fails, that sentence is left out of every arm.
 - A sentence is dropped only if nobody can tell what was said, before any transcript is seen. Dropped sentences are counted in the report.
+- Either of us can take back our yes at any time, even after Sarvam has answered. Everything of that speaker is then deleted.
+- If more than 5% of the sentences that these rules ask for are missing or got no answer, for whatever reason, the pilot decides nothing and the held-out test makes no claim.
 
 ## What we say in each case
 
@@ -131,3 +135,5 @@ So a true improvement can still fail this test, and three sentences for each wor
 - 2026-12-25, before the freeze and before any real voice was recorded: the speakers are now the two of us. The plan was two elders, but we have none who can record before the deadline. "Who speaks" is new, "elder" became "speaker" wherever it meant the person recorded, and what we say in each case now names whose voices they are. The numbers of words and sentences, the ways of listening, the pass marks and the statistics are the same.
 - 2026-12-25, before the freeze: nothing is sent until the Sarvam account is set to keep nothing. Only training was mentioned before.
 - 2026-12-25, before the freeze: three gaps closed. The rules didn't say what happens to a sentence with two taught words or with an ending that isn't on the list, so it is now done again. The choice of two or three sentences for each word was to be fixed "before the freeze", and is now written down by it. And if a second pilot is needed, the words of the first one can't be used in the held-out test either.
+- 2026-12-25, before any pilot recording: five sentences without a family word were added to the pilot. The rules for going on are the same.
+- 2026-12-25, before the freeze: the 5% limit only counted requests that failed, so a test with half its sentences could still have passed. It now counts every sentence that these rules ask for. We also wrote down that either of us can take back our yes at any time. The pass marks are the same.

@@ -21,7 +21,7 @@ function headline(r) {
     "no room to improve": `${ours}, Saaras already heard ${heard(standard)} family words without help, so there was little left to improve. ${but}`,
     "only Dictate works": `${ours}, Dictate spelled ${heard(dictate)} family words right, and Saaras on its own ${standard.recall.heard}. The list missed its marks. ${but}`,
     "neither works": `The list didn't pass. ${ours}, Saaras heard ${heard(family)} family words with it, and ${standard.recall.heard} without it.`,
-    "no claim": "Too many recordings were lost, so we make no claim.",
+    "no claim": "Too many recordings are missing or got no answer, so we make no claim.",
   }[r.conclusion.split(":")[0]];
 }
 
@@ -105,6 +105,7 @@ export async function evidence() {
           arm === "dictate" ? "Not compared, because it tidies its text" : `${a.other_word_errors.errors} of ${a.other_word_errors.words}`,
           wait(a.ms.middle), `₹${a.rupees.toFixed(2)}`])),
         r.left_out > 0 && h("p", {}, `${r.left_out} recordings were left out because Sarvam never answered.`),
+        r.missing > 0 && h("p", {}, `${r.missing} sentences that the rules ask for are missing.`),
         r.done_again != null && h("p", {}, `Recordings deleted or done again before anyone saw a transcript: ${r.done_again}.`)),
       probe && section("What we've seen so far, with computer voices", tried(probe)),
       section("What this can't show",

@@ -94,7 +94,7 @@ def with_list(s, terms):
 @pytest.mark.parametrize("native, roman, decision, script", [
     (3, 0, "go on", "native"), (2, 5, "go on", "roman"), (4, 4, "go on", "native"), (2, 1, "stop", "native")])
 def test_the_pilot_follows_its_rule(lab, native, roman, decision, script):
-    files = lab("pilot", words=20, each=1, without=0, speakers=("e1",))
+    files = lab("pilot", words=20, each=1, without=5, speakers=("e1",))
 
     def hears(s, terms):
         n = int(s["file"].split(".")[0])
@@ -108,7 +108,7 @@ def test_the_pilot_follows_its_rule(lab, native, roman, decision, script):
 
 
 def test_a_pilot_that_is_too_easy_says_so(lab):
-    ai = FakeSarvam(lab("pilot", words=20, each=1, without=0, speakers=("e1",)), lambda s, terms: True)
+    ai = FakeSarvam(lab("pilot", words=20, each=1, without=5, speakers=("e1",)), lambda s, terms: True)
     run.main(["pilot", "--go"], ai=ai)
     assert score.main(["pilot"])["decision"].startswith("too easy")
 
@@ -117,7 +117,7 @@ def test_the_held_out_test_from_start_to_finish(lab, tmp_path):
     files = lab("heldout")
     heard_anyway = {s["file"] for s in [f for f in files.values() if f["said"]][::4]}
     ai = FakeSarvam(files, lambda s, terms: s["file"] in heard_anyway or with_list(s, terms))
-    run.main(["heldout", "--freeze"])
+    run.main(["heldout", "--freeze", "--each", "2"])
     run.main(["heldout", "--go"], ai=ai)
     result = score.main(["heldout"])
     assert result["sentences"] == 80 and result["left_out"] == 0 and result["as_frozen"]
@@ -141,7 +141,7 @@ def test_the_held_out_test_from_start_to_finish(lab, tmp_path):
 
 def test_no_gain_and_harm_are_both_reported(lab):
     files = lab("heldout")
-    run.main(["heldout", "--freeze"])
+    run.main(["heldout", "--freeze", "--each", "2"])
     ai = FakeSarvam(files, lambda s, terms: False)
     plain = ai.listen
 
@@ -160,7 +160,7 @@ def test_no_gain_and_harm_are_both_reported(lab):
 
 def test_nothing_is_claimed_when_there_is_no_room_or_too_much_is_lost(lab):
     files = lab("heldout")
-    run.main(["heldout", "--freeze"])
+    run.main(["heldout", "--freeze", "--each", "2"])
     ai = FakeSarvam(files, lambda s, terms: True)
     ai.broken = {f"{i}.wav" for i in range(5)}
     run.main(["heldout", "--go"], ai=ai)
@@ -185,7 +185,7 @@ def test_the_freeze_holds(lab):
 
 
 def test_the_pilot_cannot_leak_into_the_result(lab):
-    lab("pilot", words=20, each=1, without=0, speakers=("e1",))
+    lab("pilot", words=20, each=1, without=5, speakers=("e1",))
     lab("heldout")
     with pytest.raises(run.Problem, match="rows of words.csv were in the pilot.*: 2, 3") as caught:
         run.main(["heldout", "--freeze"])
@@ -211,21 +211,21 @@ def test_no_voice_is_sent_without_consent_and_the_right_settings(lab, monkeypatc
 
 
 def test_a_synthetic_voice_never_becomes_a_result(lab, monkeypatch, tmp_path):
-    ai = FakeSarvam(lab("pilot", words=20, each=1, without=0, speakers=("e1",), consent="synthetic"), with_list)
+    ai = FakeSarvam(lab("pilot", words=20, each=1, without=5, speakers=("e1",), consent="synthetic"), with_list)
     monkeypatch.setenv("SARVAM_TRAINING_OFF", "")
     run.main(["pilot", "--go"], ai=ai)
     assert "not a result" in score.main(["pilot"])["voices"] and not (tmp_path / "results").exists()
 
 
 def test_it_stops_at_the_budget_and_never_pays_twice(lab, capsys):
-    ai = FakeSarvam(lab("pilot", words=20, each=1, without=0, speakers=("e1",)), with_list)
+    ai = FakeSarvam(lab("pilot", words=20, each=1, without=5, speakers=("e1",)), with_list)
     run.main(["pilot"], ai=ai)
     assert not ai.calls and "Nothing was sent" in capsys.readouterr().out
     run.main(["pilot", "--go", "--budget", "0.1"], ai=ai)
-    assert 0 < len(ai.calls) < 60 and sum(a["rupees"] for a in run.answers(run.Test("pilot"))) <= 0.1
+    assert 0 < len(ai.calls) < 75 and sum(a["rupees"] for a in run.answers(run.Test("pilot"))) <= 0.1
     run.main(["pilot", "--go"], ai=ai)
     run.main(["pilot", "--go"], ai=ai)
-    assert len(ai.calls) == 60
+    assert len(ai.calls) == 75
 
 
 @pytest.mark.parametrize("change, reason", [
@@ -332,7 +332,7 @@ def test_the_folder_starts_empty_and_is_never_overwritten(lab, tmp_path):
 def test_missing_sentences_are_pointed_out(lab, capsys):
     lab("pilot", words=12, each=1, without=2, speakers=("e1",))
     run.main(["pilot"])
-    assert "Still missing, by PROTOCOL.md: 8 with a taught word." in capsys.readouterr().out
+    assert "Still missing, by PROTOCOL.md: 8 with a taught word and 3 without one." in capsys.readouterr().out
     lab("heldout", words=10, each=2, without=18, prefix="మాట")
     run.main(["heldout", "--freeze"])  # which asks for three sentences for each word, unless it is told two
     run.main(["heldout"])
@@ -340,6 +340,31 @@ def test_missing_sentences_are_pointed_out(lab, capsys):
     run.main(["heldout", "--freeze", "--each", "2"])
     run.main(["heldout"])
     assert "Still missing, by PROTOCOL.md: 4 without one." in capsys.readouterr().out
+
+
+def test_nothing_is_sent_while_a_sentence_is_missing(lab):
+    """Nothing can be added once Sarvam has answered, so --go typed too early must not end the recording."""
+    ai = FakeSarvam(lab("pilot", words=19, each=1, without=5, speakers=("e1",)), with_list)
+    with pytest.raises(run.Problem, match="Record the rest first"):
+        run.main(["pilot", "--go"], ai=ai)
+    assert not ai.calls and not (run.folder("pilot") / "answers.jsonl").exists()
+    run.main(["pilot", "--go", "--short"], ai=ai)  # one of 25 may be missing
+    result = score.main(["pilot"])
+    assert len(ai.calls) == 24 * 3 and (result["decision"], result["missing"]) == ("go on", 1)
+
+
+def test_half_a_test_makes_no_claim(lab):
+    """It used to say that the list works after one of the two speakers had taken back their yes."""
+    files = lab("heldout")
+    run.main(["heldout", "--freeze", "--each", "2"])
+    run.main(["heldout", "--go"], ai=FakeSarvam(files, with_list))
+    assert score.main(["heldout"])["conclusion"] == "the list works"
+    place = run.folder("heldout")
+    for name in ("speakers", "words", "sentences"):
+        run.write_table(place / f"{name}.csv", [r for r in run.read_table(place / f"{name}.csv") if r["speaker"] == "e1"])
+    result = score.main(["heldout"])
+    assert result["conclusion"].startswith("no claim") and not result["family_specific"]
+    assert (result["sentences"], result["missing"], result["as_frozen"]) == (40, 40, False)
 
 
 def test_a_word_said_too_often_does_not_hide_one_said_too_little(lab, capsys):
@@ -379,7 +404,7 @@ def test_the_length_of_a_voice_note_is_read_from_the_file():
 
 
 def test_an_unfinished_pilot_gives_no_verdict(lab):
-    files = lab("pilot", words=20, each=1, without=0, speakers=("e1",))
+    files = lab("pilot", words=20, each=1, without=5, speakers=("e1",))
     decide = lambda: score.pilot(run.Test("pilot"))["decision"]
     assert decide().startswith("not finished")  # it used to say "too easy" before anything was sent
     ai = FakeSarvam(files, with_list)

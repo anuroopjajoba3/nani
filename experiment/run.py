@@ -48,7 +48,9 @@ TABLES = {
     "sentences.csv": ("file", "speaker", "said", "reference"),
 }
 HER_WORDS = {"word", "spelling", "said", "reference"}  # columns that must have letters in them
-PILOT_SENTENCES, WORDS, WITHOUT = 20, 20, 40  # what PROTOCOL.md asks for: the pilot's, then the held-out test's
+# What PROTOCOL.md asks for: the pilot's sentences with a taught word and without one, then the held-out test's words and
+# its sentences without one.
+PILOT, WORDS, WITHOUT = (20, 5), 20, 40
 
 
 class Problem(Exception):
@@ -274,11 +276,11 @@ def missing(test):
     """How many sentences PROTOCOL.md still asks for: those with a taught word, and those without."""
     said = [(s["speaker"], lexicon.key(w["word"])) for s in test.sentences for w in test.mine(s["speaker"])
             if s["said"] and lexicon.key(w["spelling"]) == lexicon.key(s["said"])]
+    without = len(test.sentences) - len(said)
     if test.name == "pilot":
-        return max(0, PILOT_SENTENCES - len(said)), 0
+        return max(0, PILOT[0] - len(said)), max(0, PILOT[1] - without)
     each = read_frozen()["each"]  # a word with one sentence too many doesn't make up for a word with one too few
-    return (each * WORDS - sum(min(each, n) for n in Counter(said).values()),
-            max(0, WITHOUT - (len(test.sentences) - len(said))))
+    return each * WORDS - sum(min(each, n) for n in Counter(said).values()), max(0, WITHOUT - without)
 
 
 def summary(test, jobs):
@@ -399,6 +401,7 @@ def main(argv=None, ai=None):
     parser.add_argument("--each", type=int, choices=(2, 3), default=3, help="sentences for each word in the held-out test")
     parser.add_argument("--script", choices=("native", "roman"), default="native", help="the script the pilot chose")
     parser.add_argument("--go", action="store_true", help="send the recordings")
+    parser.add_argument("--short", action="store_true", help="send them although a few sentences are missing")
     parser.add_argument("--budget", type=float, default=30, help="most rupees to spend on this test")
     args = parser.parse_args(argv)
     load_env()
@@ -429,6 +432,9 @@ def main(argv=None, ai=None):
     print(summary(test, jobs))
     if not args.go:
         return print("Nothing was sent. Add --go to send them.")
+    if any(missing(test)) and not args.short:
+        raise Problem("Nothing was sent. Record the rest first, because nothing can be added once Sarvam has answered. "
+                      "If only a few can't be recorded, add --short. With more than 5% missing, there is no result.")
     ai = ai or connect()
     if isinstance(ai, Practice):
         raise Problem("No SARVAM_API_KEY found. Add it to .env first.")

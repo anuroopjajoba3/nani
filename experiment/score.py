@@ -174,16 +174,23 @@ def repeats(test, given):
     return result
 
 
+def too_short(test, lost):
+    """More than 5% of what PROTOCOL.md asks for was never recorded, was deleted or got no answer. Nothing follows from it."""
+    gone = sum(run.missing(test))
+    return lost + gone > 0.05 * (len(test.sentences) + gone)
+
+
 def pilot(test):
     rows, _, lost = table(test)
     missed = [i for i, r in enumerate(rows["standard"]) if r["said"] and not r["heard"]]
     won = {arm: sum(rows[arm][i]["heard"] for i in missed) for arm in ("native", "roman")}
     script = "roman" if won["roman"] > won["native"] else "native"
-    decision = ("not finished: some recordings have no answer yet, so run the pilot again with --go" if lost > 0.05 * len(test.sentences)
+    decision = ("not finished: recordings or answers are missing, so run the pilot again with --go" if too_short(test, lost)
                 else "too easy: choose harder words and run a new pilot" if len(missed) < 6
                 else "go on" if won[script] >= 3 else "stop")
     return {"missed_without_a_list": len(missed), "recovered": won, "script": script, "decision": decision,
-            "arms": {arm: describe(r) for arm, r in rows.items()}, "sentences": len(rows["standard"]), "left_out": lost}
+            "arms": {arm: describe(r) for arm, r in rows.items()}, "sentences": len(rows["standard"]), "left_out": lost,
+            "missing": sum(run.missing(test))}
 
 
 def heldout(test, script):
@@ -204,16 +211,16 @@ def heldout(test, script):
         "other_word_errors": main["other_word_errors"]["rise"] <= 0.01 + 1e-9,
         "extra_wait": main["extra_wait_ms"] is not None and main["extra_wait_ms"] < 1000,
     }
-    enough = lost <= 0.05 * len(test.sentences) and arms["standard"]["recall"]["of"] > 0
+    enough = not too_short(test, lost) and arms["standard"]["recall"]["of"] > 0
     dictate = gains(against["dictate_against_standard"]) and arms["dictate"]["false_insertions"]["sentences"] <= 1
-    conclusion = ("no claim: too many recordings were lost" if not enough
+    conclusion = ("no claim: too many recordings are missing or got no answer" if not enough
                   else "no room to improve: Saaras already hears these words" if share("standard") >= 0.85
                   else "the list works" if all(marks.values())
                   else "only Dictate works" if dictate else "neither works")
     return {"conclusion": conclusion, "marks": marks,
             "family_specific": conclusion == "the list works" and against["family_against_regional"]["recall"]["rise"] >= 0.1 - 1e-9,
             "arms": arms, "comparisons": against, "repeats": repeats(test, given),
-            "sentences": len(rows["standard"]), "left_out": lost}, rows
+            "sentences": len(rows["standard"]), "left_out": lost, "missing": sum(run.missing(test))}, rows
 
 
 def main(argv=None):
