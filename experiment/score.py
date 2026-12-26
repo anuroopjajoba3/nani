@@ -20,6 +20,7 @@ from experiment.power import two_sided
 from experiment.run import ARMS, SEED, Problem, Test, answers, fingerprint, listed
 
 DRAWS = 10_000
+VOICES = "two people from our own team, not elders"  # PROTOCOL.md says why, under "Who speaks"
 
 
 # ---- Statistics ----
@@ -228,8 +229,10 @@ def main(argv=None):
         result, rows = heldout(test, frozen["script"])
         now = fingerprint(test, frozen["script"])
         result["as_frozen"] = all(frozen[k] == now[k] for k in now)
+    log = test.folder / "recorder.json"  # kept by the recording page
     result = {"test": name, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-              "voices": "synthetic, so this is not a result" if synthetic else "real speakers", **result}
+              "voices": "synthetic, so this is not a result" if synthetic else VOICES,
+              "done_again": json.loads(log.read_text())["deleted"] if log.exists() else None, **result}
     path = os.open(test.folder / "sentences_scored.csv", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with open(path, "w", encoding="utf-8-sig", newline="") as f:
         out = csv.writer(f)

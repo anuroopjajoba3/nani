@@ -113,7 +113,7 @@ Both use a computer voice, so nobody's recording is sent.
 
 ## Test whether the list helps
 
-The rules are in [experiment/PROTOCOL.md](experiment/PROTOCOL.md), and [experiment/PILOT.md](experiment/PILOT.md) explains how to ask an elder and collect the recordings. The rules were written before any recording for the test, and are frozen before the final one. The app shows the outcome at `/test`, which says so if the test hasn't been run.
+The rules are in [experiment/PROTOCOL.md](experiment/PROTOCOL.md), and [experiment/PILOT.md](experiment/PILOT.md) explains how to collect the recordings. The app is made for elders, but we have none who can record before the deadline, so we record ourselves, and every result says so. The rules were written before any recording for the test, and are frozen before the final one. The app shows the outcome at `/test`, which says so if the test hasn't been run.
 
 ```
 .venv/bin/python -m experiment.run pilot --init                         # empty tables to fill in

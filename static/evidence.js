@@ -3,8 +3,8 @@
 import { api, app, date, h, icon } from "./common.js";
 
 const SENT = {
-  standard: "Nothing: Saaras on its own", regional: "50 common old household words", family: "Her own approved words",
-  decoy: "As many unrelated words", dictate: "Dictate, with her words",
+  standard: "Nothing: Saaras on its own", regional: "50 common old household words", family: "The speaker's own family words",
+  decoy: "As many unrelated words", dictate: "Dictate, with the same words",
 };
 const number = (x) => (x * 100).toFixed(1).replace(/\.0$/, "").replace("-", "\u2212");
 const points = (x, r) => `${x > 0 ? "+" : ""}${number(x)}\u00a0points${r ? ` (likely ${number(r[0])} to ${number(r[1])})` : ""}`;
@@ -14,11 +14,13 @@ const wait = (ms) => ms == null ? "Not measured" : `${(ms / 1000).toFixed(1)}\u0
 function headline(r) {
   if (!r) return "We don't know yet. The test hasn't been run.";
   const { standard, family, dictate } = r.arms, heard = (arm) => `${arm.recall.heard} of ${arm.recall.of}`;
+  // PROTOCOL.md fixed these sentences before the test, and that each one says whose voices they are.
+  const ours = r.voices.startsWith("synthetic") ? "With a computer's voice" : "In recordings of ourselves", but = "No elder has been tested yet.";
   return {
-    "the list works": `With her list, the AI heard ${heard(family)} of Nani's taught words. Without it, ${standard.recall.heard}.`,
-    "no room to improve": `Saaras already heard ${heard(standard)} taught words without help, so there was little left to improve.`,
-    "only Dictate works": `The list missed its marks. Sarvam's Dictate got ${heard(dictate)} taught words right. Saaras on its own got ${standard.recall.heard}.`,
-    "neither works": `The list didn't pass. With it, the AI heard ${heard(family)} taught words. Without it, ${standard.recall.heard}.`,
+    "the list works": `${ours}, Saaras heard ${heard(family)} family words with the speaker's list, and ${standard.recall.heard} without it. ${but}`,
+    "no room to improve": `${ours}, Saaras already heard ${heard(standard)} family words without help, so there was little left to improve. ${but}`,
+    "only Dictate works": `${ours}, Dictate spelled ${heard(dictate)} family words right, and Saaras on its own ${standard.recall.heard}. The list missed its marks. ${but}`,
+    "neither works": `The list didn't pass. ${ours}, Saaras heard ${heard(family)} family words with it, and ${standard.recall.heard} without it.`,
     "no claim": "Too many recordings were lost, so we make no claim.",
   }[r.conclusion.split(":")[0]];
 }
@@ -27,7 +29,7 @@ function headline(r) {
 function marks(r) {
   const c = r?.comparisons.family_against_standard, wide = r?.comparisons.family_against_regional, slips = r?.arms.family.false_insertions;
   return [
-    ["Taught words heard in new sentences", "At least 20 points more with her list, and p < 0.05", r?.marks.recall,
+    ["Taught words heard in new sentences", "At least 20 points more with the speaker's list, and p < 0.05", r?.marks.recall,
       () => `${points(c.recall.rise, c.recall.range)}, ${chance(c.recall.p)}`],
     ["The same, counted word by word", "More words get better than worse, and p < 0.05", r?.marks.by_word,
       () => `${c.by_word.better} of ${c.by_word.words} words better, ${c.by_word.worse} worse, ${chance(c.by_word.p)}`],
@@ -36,7 +38,7 @@ function marks(r) {
     ["Mistakes in all the other words", "At most 1 point more", r?.marks.other_word_errors,
       () => points(c.other_word_errors.rise, c.other_word_errors.range)],
     ["Extra wait", "Under 1 second for 9 in 10 recordings", r?.marks.extra_wait, () => wait(c.extra_wait_ms)],
-    ["Her words against common old words", "At least 10 points more, or we don't call it family-specific", r?.family_specific,
+    ["The family's words against common old words", "At least 10 points more, or we don't call it family-specific", r?.family_specific,
       () => points(wide.recall.rise, wide.recall.range)],
   ];
 }
@@ -57,7 +59,7 @@ function tried(probe) {
       e.heard.split(" ").flatMap((word) => [known.has(word) ? word : h("mark", {}, word), " "])));
   };
   return [
-    h("p", {}, h("b", {}, "This is not a result, because no elder has been recorded yet. "),
+    h("p", {}, h("b", {}, "This is not a result, because the voice was a computer's. "),
       `On ${date(probe.at)} we sent Sarvam ${pairs.length} sentences in four languages, spoken by a computer. Saaras heard each one twice, without a list and with a list of the family's words.`),
     h("p", {}, `${taught.length} of the sentences have old or made-up words in them, ${words("there", 0)} words in all. Saaras wrote ${words("found", 0)} of those right without the list, and ${words("found", 1)} with it.`),
     h("p", {}, `The other ${others.length} have only common words that sound like one of them. Without the list, Saaras wrote a family word in ${slips(0) || "none"} of these. With it, in ${slips(1)}. So the app doesn't count anything the AI heard until the family has listened, and if the word isn't there, the caption goes back to what it was.`),
@@ -79,19 +81,20 @@ const table = (name, heads, rows, cls = "scroll") => h("div", { class: cls, tabi
 export async function evidence() {
   const { frozen_at: frozen, heldout: r, api: probe } = await api("/api/results");
   document.title = "Does the AI learn Nani's words?";
+  const computer = r?.voices.startsWith("synthetic");
   const section = (title, ...rest) => h("section", {}, h("h2", {}, title), rest);
   app.replaceChildren(h("header", { class: "narrow" }, h("a", { href: "/", class: "brand" }, h("b", {}, "Hello Nani"))),
     h("main", { class: "evidence" },
       h("h1", {}, "Does the AI learn Nani's words?"),
-      r && r.voices !== "real speakers" && h("p", { class: "sample" }, "Computer voices, so this is not a result."),
+      computer && h("p", { class: "sample" }, "Computer voices, so this is not a result."),
       r && !r.as_frozen && h("p", { class: "sample" }, "The rules or the code changed after they were frozen, so this doesn't count."),
       h("p", { class: "headline" }, headline(r)),
       h("p", {}, "The rules were written on 25 December 2026, before any recording for this test was made. ",
         frozen ? `They were frozen on ${date(frozen)}, before anyone recorded a test sentence. ` : "",
         "If the AI fails, this page will say so."),
       section("What we test",
-        h("p", {}, "Two elders teach 10 words each. Then they say 80 or 100 new sentences the AI has never heard, and 40 of those contain no taught word. A fluent speaker writes down what was said before seeing what the AI wrote."),
-        h("p", {}, "Sarvam's Saaras model hears every recording several times, each time with a different list of words to listen for. The model is not trained or changed. The recording she taught a word in never counts.")),
+        h("p", {}, "The app is made for elders, but we have none who can record before the deadline. So the two of us who built it each teach 10 words from our own family. Then we say 80 or 100 new sentences the AI has never heard, and 40 of those contain no taught word. What was said is written down before anyone sees what the AI wrote."),
+        h("p", {}, "Sarvam's Saaras model hears every recording several times, each time with a different list of words to listen for. The model is not trained or changed. The recording a word was taught in never counts.")),
       section("What counts as a pass",
         table("Pass marks", ["Measure", "Mark", ...(r ? ["What happened"] : [])], marks(r).map(([what, mark, passed, happened]) => [what, mark,
           ...(r ? [h("span", { class: passed ? "passed" : "missed" }, icon(passed ? "check" : "cross"), h("span", {}, h("b", {}, passed ? "Passed. " : "Missed. "), happened()))] : [])]), "stack")),
@@ -101,8 +104,9 @@ export async function evidence() {
           `${a.false_insertions.sentences} of ${a.false_insertions.of}`,
           arm === "dictate" ? "Not compared, because it tidies its text" : `${a.other_word_errors.errors} of ${a.other_word_errors.words}`,
           wait(a.ms.middle), `₹${a.rupees.toFixed(2)}`])),
-        r.left_out > 0 && h("p", {}, `${r.left_out} recordings were left out because Sarvam never answered.`)),
+        r.left_out > 0 && h("p", {}, `${r.left_out} recordings were left out because Sarvam never answered.`),
+        r.done_again != null && h("p", {}, `Recordings deleted or done again before anyone saw a transcript: ${r.done_again}.`)),
       probe && section("What we've seen so far, with computer voices", tried(probe)),
       section("What this can't show",
-        h("p", {}, "Two elders are two people. A pass would describe their recordings, not every family, and a real improvement can still miss these marks by chance."))));
+        h("p", {}, "We are two people, and neither of us is an elder. A pass would describe our own recordings, not every family, and a grandparent's speech may be harder to hear. We also know what the test is for, which could help the list without our meaning it to. And a real improvement can still miss these marks by chance."))));
 }
