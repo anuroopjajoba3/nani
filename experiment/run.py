@@ -68,7 +68,7 @@ class Row(dict):
 
 def read_table(path):
     if not path.exists():
-        raise Problem(f"{path} is missing. Start with --init.")
+        raise Problem(f"{path} is missing. Open the recording page first: python -m experiment.record {path.parent.name}")
     lost = ("letters were lost when this was saved. In Excel, choose Save As and the format “CSV UTF-8 (Comma delimited)”, "
             "then type in again what is missing.")
     rows = []
