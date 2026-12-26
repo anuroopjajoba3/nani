@@ -143,7 +143,7 @@ def test_no_gain_and_harm_are_both_reported(lab):
 
     def inserting(wav, language, english=False, piece=0, terms=()):
         text = plain(wav, language, english, piece, terms)
-        extra = f" {terms[0]}లో" if terms and not ai.sentences[wav]["said"] else ""
+        extra = f" {terms[0]}తో" if terms and not ai.sentences[wav]["said"] else ""  # an ending that is not on the list
         return Heard.of(str(text) + extra, model="saaras:v4", ms=text.ms, request="r", raw={})
 
     ai.listen = inserting
