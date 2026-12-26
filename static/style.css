@@ -244,6 +244,7 @@ blockquote p:first-child { font-size: 1.2rem; line-height: 1.7; }
 .evidence h2 { font-size: 1.4rem; margin-top: 1.5rem; }
 .evidence p { max-width: 68ch; }
 .evidence section { display: grid; gap: .75rem; min-width: 0; }
+.evidence details { min-width: 0; overflow-wrap: anywhere; }
 .headline { font-size: clamp(1.3rem, 2.6vw, 1.6rem); line-height: 1.35; font-weight: 600; text-wrap: pretty; }
 .narrow { max-width: 60rem; padding-inline: clamp(1.25rem, 4vw, 2.75rem); }
 .scroll { overflow-x: auto; }
@@ -253,6 +254,7 @@ caption { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; ov
 th, td { text-align: left; vertical-align: top; padding: .65rem 1.25rem .65rem 0; border-top: 1px solid var(--rule); font-variant-numeric: tabular-nums; }
 thead th { border: 0; color: var(--soft); font-weight: 600; }
 tbody th { font-weight: 600; }
+.evidence mark { background: color-mix(in srgb, var(--yellow) 45%, transparent); color: inherit; padding: .1em .15em; }
 .passed, .missed { display: flex; gap: .5rem; }
 .passed :is(svg, b) { color: var(--green); }
 .missed :is(svg, b) { color: var(--red); }
@@ -284,6 +286,7 @@ tbody th { font-weight: 600; }
   .stack :is(table, tbody, tr, th, td) { display: block; }
   .stack :is(th, td) { padding: 0; border: 0; }
   .stack tr { border-top: 1px solid var(--rule); padding: .65rem 0; }
+  .stack [data-head]::before { content: attr(data-head); color: var(--soft); }
 }
 @media (max-width: 480px) {
   header .actions > * { font-size: .9375rem; padding-inline: .8rem; }
