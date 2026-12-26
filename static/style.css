@@ -61,6 +61,7 @@ summary { cursor: pointer; padding: .6rem 0; color: var(--blue); font-weight: 60
 .actions:empty { display: none; }
 mark { background: none; color: inherit; font-weight: 700; text-decoration: underline 2px var(--red); text-underline-offset: .28em; text-decoration-skip-ink: none; }
 dialog { border: 0; border-radius: 6px; padding: 1.75rem; max-width: 30rem; background: var(--sheet); color: var(--ink); }
+dialog p + p { margin-top: .75rem; }
 dialog .actions { margin-top: 1.35rem; }
 dialog::backdrop { background: rgb(18 41 74 / .55); }
 
@@ -309,6 +310,10 @@ tbody th { font-weight: 600; }
 }
 
 /* The live call */
+/* For somebody who tries the sample: said in English, and set apart from what the elder would see. */
+.visitor { border-left: 4px solid var(--yellow); padding-left: .9rem; text-align: left; font-size: 1.0625rem; }
+.elder .mute { width: 52px; height: 52px; border-radius: 50%; border: 2px solid var(--rule); color: var(--soft); display: grid; place-items: center; }
+.elder .mute svg { width: 1.5rem; height: 1.5rem; fill: currentColor; }
 .phonecall { max-width: 72rem; margin: 0 auto; padding: 1rem 1.25rem 3rem; display: grid; gap: 1.5rem; }
 .phonecall:has(aside) { grid-template-columns: minmax(0, 1fr) 20rem; align-items: start; }
 .phonecall .prepare { max-width: 40rem; margin: 2rem auto 0; display: grid; gap: 1.1rem; justify-items: start; font-size: 1.2rem; }

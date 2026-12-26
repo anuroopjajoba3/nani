@@ -1,7 +1,7 @@
 // One word: the teacher who gave it, and how far each of her two students has got. Everything here is read from what
 // really happened. Nothing is scored.
 import { startRecording } from "./recorder.js";
-import { base, clip, clock, date, day, h, icon, notice, post, postAudio, remove, sound, story, sure } from "./common.js";
+import { base, clip, clock, date, day, h, icon, mayRecordMe, notice, post, postAudio, remove, sound, story, sure } from "./common.js";
 
 const PUNCTUATION = /[\s.,;:?!।"'“”]+$/;
 
@@ -159,6 +159,7 @@ function firstStudent(w, { state, act, refresh }) {
 
   async function practise() {
     if (!recorder) {
+      if (!await mayRecordMe(state)) return;
       try {
         recorder = await startRecording({ onTime: (s) => { label("stop", `Stop ${clock(s)}`); if (s > 14) practise(); } });
         button.classList.add("live");

@@ -1,7 +1,7 @@
 // The call screen. The elder is on an ordinary phone, on speaker, beside this computer. They only pick up and talk.
 // This page listens, shows what they say in English, and says the grandchild's words aloud in the elder's language.
 // One microphone hears both of them, so they take turns, and the switch under the talk says whose turn it is.
-import { api, app, base, finish, h, icon, notice, post, practiceBar, sampleBar, token } from "./common.js";
+import { api, app, base, finish, h, icon, mayRecordMe, notice, post, practiceBar, sampleBar, sure, token } from "./common.js";
 
 const PIECE = 1600; // samples sent at a time, a tenth of a second
 
@@ -64,7 +64,14 @@ export async function live() {
   const side = (who, name, text) => h("button", { onclick: () => take(who) }, icon(name), text);
   const sides = { kid: side("kid", "mic", "You talk"), elder: side("elder", "phone", `${elder} talks`) };
   const turns = h("div", { class: "turns" }, h("div", { role: "group", "aria-label": "Whose turn it is" }, sides.kid, sides.elder),
-    h("p", { class: "hint" }, "The space bar switches too."));
+    h("p", { class: "hint" }, "The space bar switches too. ", h("button", { class: "link", onclick: stopHer }, `${elder} wants to stop being recorded`)));
+
+  async function stopHer() {
+    if (!await sure(`Stop recording ${elder}? This ends the live translation. What ${elder} said on this call and is not saved yet is deleted.`, "Stop recording", "Go on")) return;
+    try { await post(`${base}/consent`, { yes: false, on_call: true }); } catch (error) { return notice(error.message); }
+    state.consent_at = null;
+    if (socket) socket.heard = false; // not another sound. The server ends the call a moment later, and says so
+  }
 
   function take(who, played) {
     if (speaking) return;
@@ -103,16 +110,17 @@ export async function live() {
         h("li", {}, "Put the call on speaker, and lay the phone beside this computer."),
         h("li", {}, "Turn this computer's sound up, then start.")),
       h("p", {}, `${elder} only picks up and talks. You read English, and ${elder} hears ${language}.`),
+      state.sample && h("p", { class: "visitor" }, `This is a sample family, so nobody will pick up. To try it, play both sides yourself: speak English as ${state.kid_name}, and ${language} as ${elder}. Your voice is recorded in your own copy of the sample only, after you have agreed as both of them.`),
       state.consent_at ? begin : agree()));
   }
 
   // The elder has to agree first. They hear the question on the phone and answer aloud, and nothing is sent anywhere.
   function agree() {
+    if (state.obstacle) return h("p", { class: "agree" }, state.obstacle);
     const answer = async (yes) => {
       try {
-        if (yes) await post(`${base}/consent`, { yes: true, on_call: true });
-        else return notice(`Then nothing is recorded. You can ask ${elder} another day.`);
-        state.consent_at = true;
+        await post(`${base}/consent`, { yes, on_call: true });
+        Object.assign(state, await api(base)); // after a no, it says when they can be asked again
         before();
       } catch (error) { notice(error.message); }
     };
@@ -167,7 +175,12 @@ export async function live() {
           ready(me);
         }
         if (m.type === "ended") ended = true;
-        if (m.type === "stopped") { ended = true; notice(m.text); failed(new Error(m.text)); if (socket === me) after(); }
+        if (m.type === "stopped") {
+          ended = true;
+          if (m.who === "elder") state.consent_at = null;
+          failed(new Error(m.text));
+          if (socket === me) after(m.text);
+        }
         receive(m, number);
       };
       me.onclose = () => {
@@ -193,6 +206,7 @@ export async function live() {
   }
 
   async function start(button) {
+    if (!await mayRecordMe(state)) return;
     button.disabled = true;
     try {
       mic = await openMic();
@@ -359,15 +373,19 @@ export async function live() {
     const done = setTimeout(after, 40000);
     last.addEventListener("close", () => { clearTimeout(done); after(); });
   }
-  function after() {
+  function after(why) {
     if (!mic) return;
     on = false;
     mic.close();
     mic = null;
-    main.replaceChildren(h("section", { class: "prepare" }, h("h1", {}, "Call ended"),
-      h("p", {}, `What ${elder} said is being written down now. It will be in the stories in about a minute. Your own voice was not kept.`),
+    const agreed = Boolean(state.consent_at);
+    main.replaceChildren(...[h("section", { class: "prepare" }, h("h1", {}, "Call ended"),
+      agreed && why && h("p", {}, why),
+      h("p", {}, agreed ? `What ${elder} said is being written down now. It will be in the stories in about a minute. Your own voice was not kept.`
+        : `Nothing more is recorded, because ${elder} wants to stop. What ${elder} said on this call and was not saved yet is deleted. Older recordings are in the stories, where you can delete them too.`),
       h("div", { class: "actions" }, h("a", { class: "primary", href: `/k/${token}#stories` }, `Open ${elder}'s stories`),
-        h("button", { class: "secondary", onclick: () => location.reload() }, "Back to the call"))), h("section", { class: "stage" }, talk));
+        h("button", { class: "secondary", onclick: () => location.reload() }, "Back to the call"))),
+      agreed && h("section", { class: "stage" }, talk)].filter(Boolean)); // what is deleted does not stay on the screen either
   }
   addEventListener("pagehide", () => { if (socket?.readyState === WebSocket.OPEN) socket.send('{"end":true}'); });
 

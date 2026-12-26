@@ -15,6 +15,7 @@ import json
 import re
 import time
 
+from anyio import CancelScope
 from fastapi import HTTPException, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool as thread
 
@@ -29,6 +30,7 @@ MOST_AUDIO = 310 * RATE * 2  # bytes
 SCRIPTS = {"te-IN": "\u0c00\u0c7f", "hi-IN": "\u0900\u097f", "ta-IN": "\u0b80\u0bff", "bn-IN": "\u0980\u09ff"}  # first, last
 STORY = 125  # seconds, the longest recording that is kept as one story
 PAUSE = 0.8  # seconds of silence between two turns. Sarvam ends a sentence after 0.7, so it never runs into the next turn
+LOOK_EVERY = 2  # seconds between two looks at whether both of them still agree to be recorded
 ANSWER_WITHIN = 30  # seconds after a question was played. What she says later is about something else
 AIR = 0.2, 0.25  # seconds that are kept before and after each of her sentences
 LATIN = re.compile("[A-Za-z]")
@@ -62,6 +64,8 @@ class LiveCall:
         self.answer = None  # her yes or no, until the grandchild confirms that it was hers
         self.open = True
         self.saving = asyncio.Lock()
+        self.over = asyncio.Event()
+        self.stopped = None  # why the call may not go on: somebody no longer agrees, or the family was deleted
 
     async def send(self, kind, **data):
         if self.open:
@@ -93,25 +97,57 @@ class LiveCall:
         async with self.nani.ai.live(self.language, lexicon.choose_terms(known)) as ear:
             await self.send("ready")
             await self.send_checks()
-            written = asyncio.create_task(self.write_down(ear))
+            written, watching = asyncio.create_task(self.write_down(ear)), asyncio.create_task(self.watch())
             try:
                 await self.listen(ear, written)
-                await ear.end()
-                await asyncio.wait([written], timeout=8)
+                if not self.stopped:
+                    await ear.end()
+                    await asyncio.wait([written], timeout=8)
             except WebSocketDisconnect:
                 self.open = False
             finally:
-                written.cancel()
-                if self.jobs:
-                    await asyncio.wait(self.jobs, timeout=20)
-                await self.save()
+                with CancelScope(shield=True):  # a server may cancel everything the moment the page is gone
+                    written.cancel()
+                    watching.cancel()
+                    if self.stopped:  # what is already at Sarvam cannot be called back, but nothing more is sent
+                        for job in self.jobs:
+                            job.cancel()
+                    if self.jobs:
+                        await asyncio.wait(self.jobs, timeout=20)
+                    if self.stopped and getattr(self.stopped, "who", None) != "kid":
+                        self.lines = []
+                    await self.save()
+        if self.stopped:
+            raise self.stopped
         await self.send("ended")
+
+    async def watch(self):
+        """Either of them can take their agreement back during the call. Then nothing more is heard."""
+        while not self.stopped:
+            await asyncio.sleep(LOOK_EVERY)
+            try:
+                await thread(self.still_agreed)
+            except HTTPException as e:
+                self.stopped = e
+                self.over.set()
+            except Exception as e:  # the database did not answer this time
+                print(f"Live call: could not look up the agreement: {e!r}")
+
+    def still_agreed(self):
+        with self.nani.db() as con:
+            self.nani.consent.check(con, self.family["id"], "elder", "kid")
 
     async def listen(self, ear, written):
         """Pass on the microphone, and do what is pressed on the page, until the call ends."""
         started, told = time.monotonic(), False
-        while not written.done():
-            message = await self.page.receive()
+        over = asyncio.create_task(self.over.wait())
+        while True:
+            message = asyncio.create_task(self.page.receive())
+            await asyncio.wait({message, written, over}, return_when=asyncio.FIRST_COMPLETED)
+            if self.stopped or not message.done():
+                message.cancel()
+                break
+            message = message.result()
             if message["type"] == "websocket.disconnect":
                 raise WebSocketDisconnect()
             if data := message.get("bytes"):
@@ -140,7 +176,7 @@ class LiveCall:
             if not told and time.monotonic() - started > NEXT_AFTER:
                 told = True
                 await self.send("next")
-        if error := written.exception():
+        if written.done() and (error := written.exception()):
             raise error
 
     # ---- Whose turn it is ----
@@ -392,8 +428,7 @@ class LiveCall:
             return stories[-1]
 
         for sound, held in self.recordings([x for x in lines if not x["asked"]]):
-            name = nani.save_audio(write_wav(sound))
-            with nani.db() as con:
+            with nani.recording(family, write_wav(sound), "elder") as (con, name):
                 story_id = add(con, name, sound)
                 for line in held:
                     for item in self.words.values():
@@ -404,8 +439,8 @@ class LiveCall:
         for item in self.words.values():
             for sound, _ in self.recordings([x for x in lines if x["asked"] is item]):
                 text, voice = item["prompt"]
-                name, question = nani.save_audio(write_wav(sound)), nani.save_audio(voice)
-                with nani.db() as con:
+                question = nani.save_audio(family["id"], voice)
+                with nani.recording(family, write_wav(sound), "elder") as (con, name):
                     prompt_id = None
                     item["row"] = item.get("row") or nani.store.same_word(con, family["id"], item["word"])
                     if item["row"] and not item.get("explained"):  # her first answer is the explanation, the rest is a story

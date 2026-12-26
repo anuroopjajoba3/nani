@@ -78,8 +78,15 @@ SCHEMA = """
 # Columns that came after a table was first made. Columns are only ever added, so the version of the app before
 # them still runs on the same file.
 ADDED = {
-    "families": {"elder_gender": "TEXT NOT NULL DEFAULT 'Female'", "consent_at": "TEXT",
-                 "sample": "INTEGER NOT NULL DEFAULT 0"},  # 1 for a visitor's copy of the sample family
+    "families": {
+        "elder_gender": "TEXT NOT NULL DEFAULT 'Female'",
+        "sample": "INTEGER NOT NULL DEFAULT 0",  # 1 for a visitor's copy of the sample family
+        # When the elder agreed to be recorded, and how: on their own page or on a 'call'. Empty while they don't.
+        "consent_at": "TEXT", "consent_how": "TEXT", "consent_asked_at": "TEXT",
+        # Who stopped it: the elder on their own 'page', the elder on a 'call', or the 'grandchild'. See consent.py.
+        "stopped_at": "TEXT", "stopped_by": "TEXT", "stopped_browser": "TEXT",
+        "kid_consent_at": "TEXT",  # when the grandchild agreed to their own voice being recorded
+    },
     "stories": {"claimed_at": "TEXT"},  # when the work on its captions last began
     "prompts": {
         "about": "INTEGER",  # the word, spelling or try that the question is about
@@ -97,6 +104,10 @@ ADDED = {
 }
 
 
+# Put right at every start. A sample family used to come with an agreement that no visitor had given.
+REPAIRS = ["UPDATE families SET consent_at=NULL WHERE sample=1 AND consent_at IS NOT NULL AND consent_how IS NULL"]
+
+
 def prepare(con):
     con.executescript(SCHEMA)
     for table, columns in ADDED.items():
@@ -104,6 +115,8 @@ def prepare(con):
         for name, kind in columns.items():
             if name not in existing:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+    for repair in REPAIRS:
+        con.execute(repair)
 
 
 # ---- The family's words ----

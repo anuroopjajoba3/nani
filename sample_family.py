@@ -27,8 +27,8 @@ def fill(con, family_id):
         return {k: (datetime.fromisoformat(v) + wait).isoformat(timespec="seconds")
                 if v and (k == "created" or k.endswith("_at")) else v for k, v in row.items()}
 
-    con.execute("UPDATE families SET sample=1, consent_at=? WHERE id=?",
-                (moved(rows["families"][0])["consent_at"], family_id))
+    # Nobody has agreed to anything yet: a visitor who only looks around has not agreed to be recorded.
+    con.execute("UPDATE families SET sample=1 WHERE id=?", (family_id,))
     for table, links in LINKS.items():
         for row in map(moved, rows[table]):
             old = row.pop("id")

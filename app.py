@@ -7,16 +7,17 @@ import secrets
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+import consent
 import lexicon
 import live
 import sample_family
@@ -107,15 +108,21 @@ def ready():
     return isinstance(ai, Practice) or ACCOUNT_READY
 
 
-def check_consent(family):
-    if not family["consent_at"]:
-        raise HTTPException(403, f"{family['elder_name']} has not agreed to be recorded yet.")
+def check_ready():
     if not ready():
         raise HTTPException(503, ACCOUNT_FIRST)
 
 
-def save_audio(data: bytes) -> str:
-    name = secrets.token_hex(12) + ".wav"
+def check_consent(family, *who):
+    """Whoever is heard has to agree first: the "elder", unless it says otherwise, or the grandchild ("kid")."""
+    with db() as con:
+        consent.check(con, family["id"], *(who or ["elder"]))
+    check_ready()
+
+
+def save_audio(family_id, data: bytes) -> str:
+    """The name begins with the family's number, so that deleting a family can never miss a recording."""
+    name = f"{family_id}-{secrets.token_hex(12)}.wav"
     kept.save(name, data)
     return name
 
@@ -170,7 +177,7 @@ WAITING, DONE, HELD = 0, 1, 2  # a prompt's "done": held ones wait until an earl
 def add_prompt(family, kind, english, native=None, story_id=None, day=None, about=None, voice=None, done=WAITING):
     """Something for the elder to hear. voice is a recording to play instead of a computer voice reading it."""
     native = native or ai.translate(english, family)
-    audio = save_audio(voice or ai.speak(native, family["language"], family["voice"]))
+    audio = save_audio(family["id"], voice or ai.speak(native, family["language"], family["voice"]))
     try:
         with db() as con:
             return con.execute(
@@ -420,6 +427,7 @@ def work_on(story_id):
 
 
 def finish_once(word_id):
+    check_consent(word_and_family(word_id)[1])
     with db() as con:
         mine = con.execute("UPDATE words SET finished_at=? WHERE id=? AND approved_at IS NOT NULL AND question IS NULL "
                            "AND finished_at IS NULL", (now(), word_id)).rowcount
@@ -433,7 +441,9 @@ def process(story_id):
         row = con.execute("""SELECT s.*, f.language, p.english AS question, p.kind AS question_kind, p.about FROM stories s
                              JOIN families f ON f.id = s.family_id
                              LEFT JOIN prompts p ON p.id = s.prompt_id WHERE s.id=?""", (story_id,)).fetchone()
+    family = {"id": row["family_id"]}
     try:
+        check_consent(family)
         samples = read_wav(kept.read(row["audio"]))
         spans = split_on_pauses(samples)
         with db() as con:
@@ -460,6 +470,7 @@ def process(story_id):
                 captions += time_words(caption_lines(a / 16000, b / 16000, native, english[i]), heard, a / 16000)
         if not captions:
             raise SarvamError("No words could be heard in this recording.")
+        check_consent(family)  # she may have changed her mind meanwhile
         try:
             card = ai.describe(row["question"], " ".join(c["english"] for c in captions))
         except Exception as e:  # The story matters more than its title, so carry on without one.
@@ -479,11 +490,13 @@ def process(story_id):
             note_tries(con, row, words, terms, version and version["id"], spans, plain, taught)
     except Exception as e:
         print(f"Could not process story {story_id}: {e!r}")
-        message = str(e) if isinstance(e, SarvamError) else "Something went wrong while writing the captions."
+        message = (str(e) if isinstance(e, SarvamError) else e.detail if isinstance(e, HTTPException)
+                   else "Something went wrong while writing the captions.")
         with db() as con:
             con.execute("UPDATE stories SET status='failed', error=? WHERE id=?", (message, story_id))
         return
     try:  # the story is safe by now, whatever happens to its words
+        check_consent(family)
         (save_meaning if row["question_kind"] == "word" else find_words)(row, captions)
     except Exception as e:
         print(f"Could not finish the words of story {story_id}: {e!r}")
@@ -588,11 +601,12 @@ def elder_prompts(family):
 
 
 @app.get("/api/f/{token}")
-def state(token: str):
+def state(token: str, request: Request):
     family = family_for(token)
     shared = {k: family[k] for k in ("role", "elder_name", "kid_name", "language")}
     shared["language_name"] = LANGUAGES[family["language"]]["name"]
-    shared |= {"sample": bool(family["sample"]), "practice": isinstance(ai, Practice), "ready": ready(), "consent_at": family["consent_at"]}
+    shared |= {"sample": bool(family["sample"]), "practice": isinstance(ai, Practice), "ready": ready(), "consent_at": family["consent_at"],
+               "obstacle": consent.obstacle(family, family["role"] == "elder", request.cookies.get(consent.COOKIE), now())}
 
     if family["role"] == "elder":
         problem = None
@@ -618,6 +632,7 @@ def state(token: str):
     return shared | {
         "elder_link": f"/n/{family['elder_token']}",
         "call_link": f"/c/{family['elder_token']}",
+        **{k: family[k] for k in ("consent_how", "stopped_at", "stopped_by", "kid_consent_at")},
         "stories": [s | {k: json.loads(s[k] or "[]") for k in ("topics", "follow_ups")} for s in stories],
         "sent": [dict(m) for m in sent],
         "words": words,
@@ -634,12 +649,40 @@ class Consent(YesNo):
 
 
 @app.post("/api/f/{token}/consent")
-def consent(token: str, answer: Consent):
-    """Only the elder can agree to be recorded, on their own page or aloud on the phone. Either of them can stop it."""
-    family = family_for(token, "elder" if answer.yes and not answer.on_call else None)
+def agree(token: str, answer: Consent, request: Request):
+    """Whether the elder may be recorded. Only the elder can agree. Either of them can stop it. See consent.py."""
+    family = family_for(token)
     with db() as con:
-        con.execute("UPDATE families SET consent_at=? WHERE id=?", (now() if answer.yes else None, family["id"]))
+        browser = consent.answer(con, family, answer.yes, answer.on_call, request.cookies.get(consent.COOKIE), now())
+    response = JSONResponse({"ok": True})
+    if browser:  # where she stopped it, and so the only place where it can start again
+        response.set_cookie(consent.COOKIE, browser, max_age=400 * 86400, path=f"/api/f/{token}", httponly=True,
+                            samesite="strict", secure=storage.ON_VERCEL)
+    return response
+
+
+@app.post("/api/f/{token}/consent/mine")
+def agree_for_myself(token: str, answer: YesNo):
+    """Whether the grandchild's own voice may be recorded. It says nothing about the elder's."""
+    family = family_for(token, "kid")
+    with db() as con:
+        consent.for_myself(con, family, answer.yes, now())
     return {"ok": True}
+
+
+@contextmanager
+def recording(family, data, who):
+    """Save a recording together with the row that names it. If whoever is heard on it has stopped the recording
+    meanwhile, or anything else goes wrong, neither is kept."""
+    name = save_audio(family["id"], data)
+    try:
+        with db() as con:
+            con.execute("BEGIN IMMEDIATE")
+            consent.check(con, family["id"], who)
+            yield con, name
+    except BaseException:
+        remove_audio([name])
+        raise
 
 
 @app.post("/api/f/{token}/stories")
@@ -649,12 +692,10 @@ async def add_story(token: str, audio: UploadFile = File(), prompt_id: int | Non
     data, samples = await uploaded_samples(audio)
     spend()
     # The recording is saved before any AI runs, so a failure later never loses it.
-    name = save_audio(data)
-    with db() as con:
+    with recording(family, data, "elder") as (con, name):
         if prompt_id is not None:
             if not con.execute("SELECT 1 FROM prompts WHERE id=? AND family_id=? AND kind IN ('daily','kid','word','use')",
                                (prompt_id, family["id"])).fetchone():
-                remove_audio([name])
                 raise HTTPException(404, "That question no longer exists.")
             con.execute("UPDATE prompts SET done=1 WHERE id=?", (prompt_id,))
         story_id = con.execute(
@@ -670,11 +711,11 @@ async def live_call(page: WebSocket, token: str):
     await page.accept()
     try:
         family = await run_in_threadpool(family_for, token, "kid")
-        check_consent(family)
+        await run_in_threadpool(check_consent, family, "elder", "kid")
         await run_in_threadpool(spend)
         await live.LiveCall(sys.modules[__name__], family, page).run()
     except (HTTPException, SarvamError, storage.NoDatabase) as e:
-        await page.send_text(json.dumps({"type": "stopped", "text": getattr(e, "detail", None) or str(e)}))
+        await page.send_text(json.dumps({"type": "stopped", "text": getattr(e, "detail", None) or str(e), "who": getattr(e, "who", None)}))
     except WebSocketDisconnect:
         return
     with suppress(RuntimeError):
@@ -698,6 +739,7 @@ def work_on_word(token: str, word_id: int):
     family = family_for(token)
     with db() as con:
         family_word(con, family, word_id)
+    check_consent(family)
     finish_once(word_id)
     return {"ok": True}
 
@@ -816,7 +858,8 @@ def ask_form(con, word_id, found=False):
 @app.post("/api/f/{token}/hear")
 async def hear(token: str, audio: UploadFile = File()):
     """Write down what the grandchild said, so they can check it before it is sent."""
-    family_for(token, "kid")
+    family = family_for(token, "kid")
+    check_consent(family, "kid")
     _, samples = await uploaded_samples(audio)
     spend()
     jobs = [pieces_pool.submit(ai.listen, write_wav(samples[a:b]), "en-IN") for a, b in split_on_pauses(samples)]
@@ -842,6 +885,7 @@ def send_message(token: str, message: Message):
             if not con.execute("SELECT 1 FROM stories WHERE id=? AND family_id=?",
                                (message.story_id, family["id"])).fetchone():
                 raise HTTPException(404, "That story no longer exists.")
+    check_ready()
     spend()
     return {"id": add_prompt(family, "kid", text, story_id=message.story_id)}
 
@@ -901,6 +945,7 @@ class Ask(BaseModel):
 def ask_word(token: str, word_id: int, ask: Ask):
     """Ask the elder what a word means. They hear themselves saying it, so a wrong spelling here does no harm."""
     family, text = family_for(token, "kid"), real_word(ask.word)
+    check_consent(family)
     with db() as con:
         # Claimed first, so two taps cannot ask twice.
         if not con.execute("UPDATE words SET status='asked', word=CASE WHEN approved_at IS NULL THEN ? ELSE word END "
@@ -944,6 +989,7 @@ class Check(BaseModel):
 def check_word(token: str, word_id: int, check: Check):
     """Put a spelling or the meaning to the elder again. Typing it does not make it official. Their yes does."""
     family = family_for(token, "kid")
+    check_consent(family)
     with db() as con:
         word = family_word(con, family, word_id)
         if word["status"] != "explained":
@@ -971,6 +1017,7 @@ def check_word(token: str, word_id: int, check: Check):
 def use_word(token: str, word_id: int):
     """Ask the elder for a new sentence with a word they taught, so the AI can be tried on speech it has never heard."""
     family = family_for(token, "kid")
+    check_consent(family)
     with db() as con:
         word = family_word(con, family, word_id, approved=True)
         if con.execute("SELECT 1 FROM prompts WHERE kind='use' AND about=? AND done=0", (word_id,)).fetchone():
@@ -996,6 +1043,7 @@ def on_list(token: str, word_id: int, answer: YesNo):
 def call_question(token: str, word_id: int):
     """Make the question for the phone call, if that did not work when the word was approved."""
     family = family_for(token, "kid")
+    check_consent(family)
     with db() as con:
         word = family_word(con, family, word_id, approved=True)
     if not word["question"]:
@@ -1020,13 +1068,14 @@ def asked_on_phone(token: str, word_id: int, answer: YesNo):
 async def practise(token: str, word_id: int, audio: UploadFile = File()):
     """The grandchild says the word. This stays in the family and is never sent to Sarvam."""
     family = family_for(token, "kid")
+    with db() as con:
+        consent.check(con, family["id"], "kid")
     data, samples = await uploaded_samples(audio)
     if len(samples) > MAX_TRY * 16000:
         raise BadAudio(f"Say just the word. That was longer than {MAX_TRY} seconds.")
     with db() as con:
         family_word(con, family, word_id, approved=True)
-    name = save_audio(data)
-    with db() as con:
+    with recording(family, data, "kid") as (con, name):
         return {"id": con.execute("INSERT INTO tries (word_id, student, audio, created) VALUES (?,'grandchild',?,?)",
                                   (word_id, name, now())).lastrowid}
 
@@ -1165,7 +1214,11 @@ def delete_family(token: str):
     family = family_for(token, "kid")
     with db() as con:
         files = store.delete_family(con, family["id"])
-    remove_audio([*files, *(guide_name(family, key) for key in GUIDE[family["language"]])])
+        # The spoken instructions name the grandchild. Another family with the same name uses the same ones.
+        shared = family["sample"] or con.execute("SELECT 1 FROM families WHERE kid_name=? AND language=? AND voice=?", (
+            family["kid_name"], family["language"], family["voice"])).fetchone()
+    remove_audio([*files, *(() if shared else (guide_name(family, key) for key in GUIDE[family["language"]]))])
+    kept.remove_all(f"{family['id']}-")
     return {"ok": True}
 
 
@@ -1176,7 +1229,11 @@ def play_guide(token: str, key: str, wanted: str = Header("", alias="range")):
     family = family_for(token, None if key == "consent_call" else "elder")  # played into the phone by the grandchild
     if key not in GUIDE[family["language"]]:
         raise HTTPException(404)
-    return wav_response(guide_audio(family, key), wanted)
+    sound = guide_audio(family, key)
+    if key == "consent_call":
+        with db() as con:
+            consent.asked(con, family["id"], now())
+    return wav_response(sound, wanted)
 
 
 @app.get("/api/f/{token}/stories/{story_id}/clip")

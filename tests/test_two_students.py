@@ -463,7 +463,7 @@ def test_no_family_hears_from_another(nani, client, family):  # noqa: F811
 
 # ---- Consent, deleting and older files ----
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="only a Mac copies its Desktop to iCloud")
+@pytest.mark.skipif(sys.platform != "darwin" or bool(TEST_DATABASE), reason="only a Mac copies its Desktop to iCloud")
 def test_a_familys_recordings_stay_out_of_icloud(app):  # noqa: F811
     label = subprocess.run(["xattr", "-p", "com.apple.fileprovider.ignore#P", str(app.DATA)], capture_output=True, text=True)
     assert label.stdout.strip() == "1"

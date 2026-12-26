@@ -63,6 +63,10 @@ class Folder:
         for name in names:
             (self.audio / name).unlink(missing_ok=True)
 
+    def remove_all(self, start):
+        """Everything whose name begins like this."""
+        self.remove([path.name for path in self.audio.glob(f"{start}*")])
+
     def used(self, day):
         """Counts one more request today, and says how many that makes."""
         with self.lock:
@@ -76,7 +80,7 @@ class Missing:
     def db(self):
         raise NoDatabase("Nani has no database yet. In Vercel, add one under Storage, then deploy again.")
 
-    save = read = remove = used = lambda self, *args: self.db()
+    save = read = remove = remove_all = used = lambda self, *args: self.db()
 
 
 class Row(tuple):
@@ -133,6 +137,8 @@ class Postgres:
                 for table, columns in store.ADDED.items():
                     for name, kind in columns.items():
                         con.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {name} {translate(kind)}")
+                for repair in store.REPAIRS:
+                    con.execute(repair)
                 con.execute("CREATE TABLE IF NOT EXISTS audio (name TEXT PRIMARY KEY, data BYTEA NOT NULL)")
                 con.execute("CREATE TABLE IF NOT EXISTS usage (day TEXT PRIMARY KEY, count INTEGER NOT NULL)")
         except Exception:
@@ -168,6 +174,10 @@ class Postgres:
     def remove(self, names):
         with self.connection() as con:
             con.execute("DELETE FROM audio WHERE name = ANY(%s)", (list(names),))
+
+    def remove_all(self, start):
+        with self.connection() as con:
+            con.execute("DELETE FROM audio WHERE starts_with(name, %s)", (start,))
 
     def used(self, day):
         with self.connection() as con:
