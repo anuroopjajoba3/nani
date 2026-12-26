@@ -15,6 +15,18 @@ Every word also comes with a question to ask on the next phone call, about somet
 
 She never has to read or type. Every step is spoken in Telugu, Hindi, Tamil or Bengali, and she answers by talking or by pressing a green or yellow button.
 
+## Nani only picks up the phone
+
+Many grandmothers can't open an app, so ours doesn't have to. Her grandchild rings her the usual way, puts the call on speaker beside a computer, and presses **Call Nani** in the app. Then they just talk:
+
+- What she says in Telugu comes up in English a moment later.
+- What the grandchild says in English is spoken aloud in Telugu, so she hears it on the phone.
+- When she uses an old word, it comes up at once, with a button that asks her about it in Telugu.
+- She confirms a spelling or a meaning by saying yes or no. She presses nothing.
+- Her side of the call is kept as a story. The grandchild's voice is not.
+
+They take turns, as with an interpreter, because each sentence is translated once it is finished.
+
 Built for the Sarvam Year-End Hackathon, Call Family More track.
 
 | Her screen | The AI's report card |
@@ -37,7 +49,7 @@ The model is not trained or fine-tuned. With each recording, the app sends Saara
 | Works with sample data, and covered by tests | Consent, teaching, approval, practice, marking, the word list, report cards, call questions and deleting |
 | Tried with the real Sarvam APIs, with computer voices | The word list, word times, suggested spellings, written meanings and reading them back, call questions, captions and speech |
 | Not tried well enough | Call questions in Hindi, Tamil and Bengali. A mistake in our prompt spoiled the first ones, and they haven't been sent again since we fixed it |
-| Not done yet | Recording a real elder, testing whether the list helps, a public link, and ringing an ordinary phone. The Practice call button only plays such a call out in the browser |
+| Not done yet | Recording a real elder, testing whether the list helps, a call with a real elder, and ringing her phone from the app itself. For now the grandchild rings her |
 
 The Telugu, Hindi, Tamil and Bengali lines that the app speaks still need a fluent speaker to check them.
 
@@ -145,6 +157,8 @@ Leave out `--go` to see the cost without sending anything. The recording page ne
 | What she said, without the family's list and with it, and when each word was said | Speech to text (`transcribe`, `keyterms`, word times) | `saaras:v4` |
 | English captions | Speech to text (`translate`) | `saaras:v4` |
 | The grandchild's spoken reply | Speech to text | `saaras:v4` |
+| Writing down a live call, in both languages | Realtime speech to text | `saaras:v4` |
+| Her sentences into English during a live call, with the old words left as she said them | Chat, with translation if that fails | `sarvam-105b-conversations`, `mayura:v1` |
 | Replies and call questions into Telugu or Hindi | Chat | `sarvam-105b-conversations` |
 | Replies and call questions into Tamil or Bengali | Translation | `mayura:v1` |
 | Reading a meaning back to her | Chat, with translation if that fails | `sarvam-105b-conversations`, `mayura:v1` |
@@ -158,6 +172,7 @@ Recordings longer than 28 seconds are cut at natural pauses, because Sarvam take
 ## Files
 
 - `app.py`: the web server, and the steps a story and a word go through
+- `live.py`, `static/live.js`: the phone call with live translation
 - `storage.py`: where things are kept: SQLite and a folder on a computer, Postgres on Vercel
 - `sample_family.py`, `sample/`: the ready-made family
 - `store.py`: the tables, and how each student's standing is worked out from what happened
@@ -181,7 +196,7 @@ To run the same tests on Postgres, set `NANI_TEST_DATABASE` to the address of a 
 
 ## Privacy
 
-- Nobody is recorded until the elder has heard, in their own language, what happens to the recordings, and pressed green on their own phone. Either of them can stop it. Only the elder can start it again.
+- Nobody is recorded until the elder has heard, in their own language, what happens to the recordings, and agreed: by pressing green on their own phone, or by saying yes on a call, which the grandchild confirms. Nothing from a call is sent to Sarvam before that. Either of them can stop it. Only the elder can start it again.
 - Recordings stay in `data/`, or in your own Postgres database if the app is online, and are sent to Sarvam to be written down and translated. The grandchild's recordings of a practised word are never sent.
 - Deleting a recording, a word or the whole family removes it from the disk and the database. It can't reach copies that Sarvam may keep, or the backups a database host keeps for a while.
 - A Mac may copy everything on its Desktop to iCloud. The app tells it to leave `data/` out.

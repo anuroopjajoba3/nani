@@ -1,8 +1,9 @@
+import { live } from "./live.js";
 import { startRecording } from "./recorder.js";
 import { aiState, didSheSayIt, grandchildState, stageText, wordCard } from "./card.js";
 import { evidence } from "./evidence.js";
 import { reportCard } from "./report.js";
-import { api, app, base, clip, clock, date, finish, h, hush, icon, notice, post, postAudio, practiceBar, remove, sampleBar, side, sound, sure } from "./common.js";
+import { api, app, base, clip, clock, date, finish, h, hush, icon, notice, post, postAudio, practiceBar, remove, sampleBar, side, sound, sure, token } from "./common.js";
 
 // ---- Setup ----
 
@@ -413,7 +414,7 @@ async function grandchild() {
   app.replaceChildren(...[state.practice && practiceBar(), state.sample && sampleBar(),
     h("header", {}, h("b", { class: "brand" }, "Hello Nani"), h("nav", {}, tabs),
       h("div", { class: "actions" }, h("button", { class: "secondary", onclick: copyLink }, `Copy ${elder}'s link`),
-        h("a", { class: "primary", href: state.call_link, target: "_blank", rel: "noopener" }, icon("phone"), "Practice call"))),
+        h("a", { class: "primary", href: `/call/${token}` }, icon("phone"), `Call ${elder}`))),
     setup, heading,
     h("main", { class: "desk" }, main, h("aside", {}, listTitle, search, count, list, listInfo)),
     privacy()].filter(Boolean));
@@ -450,8 +451,7 @@ async function grandchild() {
   // What still has to be done before anyone can be recorded.
   function drawTodo() {
     setup.replaceChildren(...[
-      state.ready && !state.consent_at && h("p", {}, `${elder} hasn't agreed to be recorded yet. Open the link on ${elder}'s phone. It says aloud what happens to the recordings, and ${elder} presses green to agree. `,
-        h("button", { class: "link", onclick: copyLink }, `Copy ${elder}'s link`)),
+      state.ready && !state.consent_at && h("p", {}, `${elder} hasn't agreed to be recorded yet. Press Call ${elder}: the app explains it aloud on the phone, and ${elder} just says yes.`),
       !state.ready && h("p", {}, "Nothing is sent to Sarvam yet. First, in the Sarvam account, switch off Model training and set Model APIs to No retention. Then add SARVAM_TRAINING_OFF=yes and SARVAM_NO_RETENTION=yes to the app's settings (.env on a computer, Environment Variables on Vercel) and restart it."),
     ].filter(Boolean));
   }
@@ -755,7 +755,7 @@ async function grandchild() {
     function draw() {
       consent.replaceChildren(...(state.consent_at ? [`${elder} agreed to be recorded on ${date(state.consent_at)}. `,
         h("button", { class: "link", onclick: async (e) => { await act(e.currentTarget, "/consent", { yes: false }); draw(); } }, "Stop recording")]
-        : [`${elder} is not being recorded. Only ${elder} can start it again, by pressing green on their own phone.`]));
+        : [`${elder} is not being recorded. Only ${elder} can start it again, by saying yes on a call.`]));
     }
     return box;
   }
@@ -765,6 +765,6 @@ async function grandchild() {
   setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 4000);
 }
 
-const start = { n: elder, c: call, k: grandchild, test: evidence }[side] ?? setup;
+const start = { n: elder, c: call, call: live, k: grandchild, test: evidence }[side] ?? setup;
 start().catch((error) => app.replaceChildren(h("main", { class: "setup" },
   h("section", { class: "letter" }, h("h1", {}, error.message), h("button", { class: "primary", onclick: () => location.reload() }, "Try again")))));

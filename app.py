@@ -4,18 +4,21 @@ import json
 import os
 import re
 import secrets
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import lexicon
+import live
 import sample_family
 import storage
 import store
@@ -492,6 +495,7 @@ def process(story_id):
 @app.get("/k/{token}")
 @app.get("/n/{token}")
 @app.get("/c/{token}")
+@app.get("/call/{token}")
 @app.get("/test")
 def page(token: str = ""):
     return FileResponse(ROOT / "static" / "index.html", headers={"Cache-Control": "no-cache"})
@@ -625,10 +629,14 @@ class YesNo(BaseModel):
     yes: bool
 
 
+class Consent(YesNo):
+    on_call: bool = False  # she heard the question on the phone, and the grandchild heard her answer
+
+
 @app.post("/api/f/{token}/consent")
-def consent(token: str, answer: YesNo):
-    """Only the elder can agree to be recorded. Either of them can stop it."""
-    family = family_for(token, "elder" if answer.yes else None)
+def consent(token: str, answer: Consent):
+    """Only the elder can agree to be recorded, on their own page or aloud on the phone. Either of them can stop it."""
+    family = family_for(token, "elder" if answer.yes and not answer.on_call else None)
     with db() as con:
         con.execute("UPDATE families SET consent_at=? WHERE id=?", (now() if answer.yes else None, family["id"]))
     return {"ok": True}
@@ -654,6 +662,23 @@ async def add_story(token: str, audio: UploadFile = File(), prompt_id: int | Non
             (family["id"], prompt_id, name, round(len(samples) / 16000, 1), now())).lastrowid
     later(work_on, story_id)
     return {"id": story_id}
+
+
+@app.websocket("/api/f/{token}/live")
+async def live_call(page: WebSocket, token: str):
+    """A phone call with live translation. See live.py."""
+    await page.accept()
+    try:
+        family = await run_in_threadpool(family_for, token, "kid")
+        check_consent(family)
+        await run_in_threadpool(spend)
+        await live.LiveCall(sys.modules[__name__], family, page).run()
+    except (HTTPException, SarvamError, storage.NoDatabase) as e:
+        await page.send_text(json.dumps({"type": "stopped", "text": getattr(e, "detail", None) or str(e)}))
+    except WebSocketDisconnect:
+        return
+    with suppress(RuntimeError):
+        await page.close()
 
 
 @app.post("/api/f/{token}/stories/{story_id}/work")
@@ -1138,7 +1163,7 @@ def delete_family(token: str):
 
 @app.get("/api/f/{token}/guide/{key}")
 def play_guide(token: str, key: str, wanted: str = Header("", alias="range")):
-    family = family_for(token, "elder")
+    family = family_for(token, None if key == "consent_call" else "elder")  # played into the phone by the grandchild
     if key not in GUIDE[family["language"]]:
         raise HTTPException(404)
     return wav_response(guide_audio(family, key), wanted)
