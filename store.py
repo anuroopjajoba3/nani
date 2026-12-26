@@ -73,9 +73,10 @@ SCHEMA = """
         vocabulary_id INTEGER REFERENCES vocabularies(id),
         verdict TEXT,                    -- the elder's 'yes' or 'again', or what a person heard: 'said' or 'not said'
         verdict_by TEXT, verdict_at TEXT, created TEXT NOT NULL);
-    -- One row for each connection of a live call. A call can take several of them. See calls.py.
+    -- One row for each connection of a live call. A call can take several of them. See calls.py. This table and the next go
+    -- with their family by themselves, because the version of the app before them does not know that they are there.
     CREATE TABLE IF NOT EXISTS calls (
-        id INTEGER PRIMARY KEY, family_id INTEGER NOT NULL REFERENCES families(id),
+        id INTEGER PRIMARY KEY, family_id INTEGER NOT NULL REFERENCES families(id) ON DELETE CASCADE,
         visitor TEXT,                    -- stands for an internet address, for one day only. See budget.py
         began TEXT NOT NULL,             -- when the call began, which may be on an earlier connection
         opened TEXT NOT NULL, seen TEXT NOT NULL, ended TEXT,  -- this connection: its beginning, last sign of life and end
@@ -85,8 +86,8 @@ SCHEMA = """
         asking TEXT);                    -- the old word that she is being asked about
     -- What she says on a call, each sentence with its own sound. It moves into a story, at the latest when the call ends.
     CREATE TABLE IF NOT EXISTS call_lines (
-        id INTEGER PRIMARY KEY, family_id INTEGER NOT NULL REFERENCES families(id),
-        call_id INTEGER NOT NULL REFERENCES calls(id), audio TEXT NOT NULL, native TEXT NOT NULL, words TEXT NOT NULL,
+        id INTEGER PRIMARY KEY, family_id INTEGER NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+        call_id INTEGER NOT NULL REFERENCES calls(id) ON DELETE CASCADE, audio TEXT NOT NULL, native TEXT NOT NULL, words TEXT NOT NULL,
         english TEXT, found TEXT,        -- its translation, and the old words in it. NULL until that was tried
         about TEXT, question TEXT,       -- the word that she is explaining, and the sound of the question
         until REAL NOT NULL,             -- the second of the page's sound at which it ended

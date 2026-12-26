@@ -221,6 +221,20 @@ def test_a_story_that_cannot_be_saved_at_the_end_of_a_call_is_saved_later(app, c
     assert told == [[FIRST]]
 
 
+def test_the_version_before_this_one_can_still_delete_a_family(app, client, sarvam_, ring, told, monkeypatch):  # noqa: F811
+    """It knows nothing of these two tables. If the app has to go back to it, everything about a family must still go."""
+    monkeypatch.setattr(calls, "to_stories", lambda *_: None)
+    with ring() as socket:
+        page = begun(socket, sarvam_)
+        page.say(FIRST)
+        page.until("translated")
+        page.end()
+    assert look(app, "SELECT count(*) FROM call_lines") == look(app, "SELECT count(*) FROM calls") == [(1,)]
+    with app.db() as con:
+        con.execute("DELETE FROM families WHERE id=1")
+    assert look(app, "SELECT count(*) FROM call_lines") == look(app, "SELECT count(*) FROM calls") == [(0,)]
+
+
 # ---- Going on where the last connection stopped ----
 
 def test_a_question_goes_on_after_the_line_broke(app, client, sarvam_, ring, told):  # noqa: F811
