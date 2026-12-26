@@ -75,6 +75,14 @@ SCHEMA = """
         verdict_by TEXT, verdict_at TEXT, created TEXT NOT NULL);
 """
 
+# What was asked of Sarvam so far, and the ceiling for it. See budget.py. It says nothing about anybody: a family is only
+# a number here, and an internet address a mark that means nothing after a day. So it stays when a family is deleted.
+COUNTERS = """
+    CREATE TABLE IF NOT EXISTS counters (
+        id INTEGER PRIMARY KEY, what TEXT NOT NULL, period TEXT NOT NULL,  -- 'rupees/family 12' on '2026-12-26'
+        amount BIGINT NOT NULL, most BIGINT NOT NULL, UNIQUE (what, period));
+"""
+
 # Columns that came after a table was first made. Columns are only ever added, so the version of the app before
 # them still runs on the same file.
 ADDED = {
@@ -87,7 +95,8 @@ ADDED = {
         "stopped_at": "TEXT", "stopped_by": "TEXT", "stopped_browser": "TEXT",
         "kid_consent_at": "TEXT",  # when the grandchild agreed to their own voice being recorded
     },
-    "stories": {"claimed_at": "TEXT"},  # when the work on its captions last began
+    "stories": {"claimed_at": "TEXT",  # when the work on its captions last began
+                "attempts": "INTEGER NOT NULL DEFAULT 0"},  # how often it began by itself, because each time costs money
     "prompts": {
         "about": "INTEGER",  # the word, spelling or try that the question is about
         # Her yes or no to it. On a call, answer_heard is what she said, and the grandchild confirmed that it was her.
@@ -109,7 +118,7 @@ REPAIRS = ["UPDATE families SET consent_at=NULL WHERE sample=1 AND consent_at IS
 
 
 def prepare(con):
-    con.executescript(SCHEMA)
+    con.executescript(SCHEMA + COUNTERS)
     for table, columns in ADDED.items():
         existing = {c["name"] for c in con.execute(f"PRAGMA table_info({table})")}
         for name, kind in columns.items():

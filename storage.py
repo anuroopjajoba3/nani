@@ -13,6 +13,7 @@ from pathlib import Path
 import store
 
 ON_VERCEL = bool(os.environ.get("VERCEL"))
+STORAGE = int(os.environ.get("NANI_STORAGE_MB") or 700) * 1_000_000  # bytes of sound. Neon's free database holds 1 GB
 SAMPLE = Path(__file__).parent / "sample"  # the sample family's recordings are part of the app, and never deleted
 
 
@@ -30,7 +31,6 @@ class Folder:
     def __init__(self, folder):
         self.file, self.audio = folder / "nani.db", folder / "audio"
         self.audio.mkdir(parents=True, exist_ok=True)
-        self.lock, self.day, self.count = threading.Lock(), "", 0
         store.keep_out_of_icloud(folder)
         with self.db() as con:
             store.prepare(con)
@@ -67,11 +67,9 @@ class Folder:
         """Everything whose name begins like this."""
         self.remove([path.name for path in self.audio.glob(f"{start}*")])
 
-    def used(self, day):
-        """Counts one more request today, and says how many that makes."""
-        with self.lock:
-            self.day, self.count = day, self.count + 1 if self.day == day else 1
-            return self.count
+    def room(self, size):
+        """The computer's own disk is not ours to count."""
+        return True
 
 
 class Missing:
@@ -80,7 +78,7 @@ class Missing:
     def db(self):
         raise NoDatabase("Nani has no database yet. In Vercel, add one under Storage, then deploy again.")
 
-    save = read = remove = remove_all = used = lambda self, *args: self.db()
+    save = read = remove = remove_all = room = lambda self, *args: self.db()
 
 
 class Row(tuple):
@@ -133,14 +131,13 @@ class Postgres:
         try:
             with pool.connection() as con:
                 con.execute("SELECT pg_advisory_xact_lock(2)")  # two copies of the app may start at once
-                con.execute(translate(store.SCHEMA))
+                con.execute(translate(store.SCHEMA + store.COUNTERS))
                 for table, columns in store.ADDED.items():
                     for name, kind in columns.items():
                         con.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {name} {translate(kind)}")
                 for repair in store.REPAIRS:
                     con.execute(repair)
                 con.execute("CREATE TABLE IF NOT EXISTS audio (name TEXT PRIMARY KEY, data BYTEA NOT NULL)")
-                con.execute("CREATE TABLE IF NOT EXISTS usage (day TEXT PRIMARY KEY, count INTEGER NOT NULL)")
         except Exception:
             pool.close()
             raise
@@ -179,10 +176,11 @@ class Postgres:
         with self.connection() as con:
             con.execute("DELETE FROM audio WHERE starts_with(name, %s)", (start,))
 
-    def used(self, day):
+    def room(self, size):
+        """Whether this many more bytes of sound still fit. A full database would stop the app for everybody."""
         with self.connection() as con:
-            return con.execute("INSERT INTO usage (day, count) VALUES (%s, 1) ON CONFLICT (day) "
-                               "DO UPDATE SET count = usage.count + 1 RETURNING count", (day,)).fetchone()[0]
+            kept = con.execute("SELECT coalesce(sum(octet_length(data)), 0) FROM audio").fetchone()[0]
+        return kept + size <= STORAGE
 
 
 def translate(sql):

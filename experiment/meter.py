@@ -7,7 +7,6 @@ import base64
 import json
 import math
 import os
-import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -15,33 +14,13 @@ from datetime import datetime, timezone
 import httpx
 from sarvamai import SarvamAI
 
+from budget import A_MILLION_TOKENS, A_THOUSAND_LETTERS, GST, unpack
 from experiment.run import seconds_of, sha
 from sarvam import RUPEES_A_MINUTE, Sarvam
-
-GST = 1.18
-# Sarvam's other published prices, in rupees before GST. Checked on 2026-12-25.
-A_THOUSAND_LETTERS = {"bulbul:v4-flash": 2.0, "bulbul:v3": 3.0, "/translate": 2.0, "/transliterate": 2.0}
-A_MILLION_TOKENS = {"in": 10.0, "out": 25.0}
 
 
 class OverLimit(BaseException):
     """Stops everything. It is not an ordinary error, so code that tries again after an error cannot catch it."""
-
-
-def unpack(request):
-    """The fields of a request, and the recording in it if there is one."""
-    body, kind = request.read(), request.headers.get("content-type", "")
-    if "boundary=" not in kind:
-        return json.loads(body or b"{}"), None
-    fields, audio = {}, None
-    for part in body.split(b"--" + kind.split("boundary=")[1].encode())[1:-1]:
-        head, _, value = part.partition(b"\r\n\r\n")
-        name, value = re.search(rb'name="([^"]+)"', head)[1].decode(), value[:-2]
-        if b"filename=" in head:
-            audio = value
-        else:
-            fields[name] = value.decode()
-    return fields, audio
 
 
 def price(path, fields, audio):

@@ -9,9 +9,13 @@ from contextlib import asynccontextmanager
 from difflib import SequenceMatcher
 from pathlib import Path
 
+import httpx
+from anyio import CancelScope, to_thread
 from sarvamai import AsyncSarvamAI, SarvamAI
 from sarvamai.core.api_error import ApiError
+from sarvamai.environment import SarvamAIEnvironment
 from sarvamai.types import RealtimeAudioInput, RealtimeEnd
+from websockets.exceptions import ConnectionClosed
 
 import letters
 import lexicon
@@ -33,11 +37,16 @@ FAMILIAR_YOU = {
 LATIN = re.compile("[A-Za-z]")
 INDIAN = re.compile("[\u0900-\u0d7f]")
 RETRY = {429, 500, 502, 503}
+PATIENCE = 40  # seconds. After that a request that failed is not tried again
 MESSAGES = {
     402: "Your Sarvam credits have run out.",
     403: "Sarvam did not accept the API key.",
     429: "Sarvam is busy right now. Try again in a minute.",
 }
+
+BROKE = "The line to Sarvam broke off."
+FRAME = 12_800  # bytes of sound in one message to a live line, 0.4 seconds. It takes at most 16,000
+AHEAD, HURRY = 1, 5  # sound that has piled up goes out faster than it was spoken, but not all at once
 
 # Until someone changes this in the account, Sarvam keeps all it is sent, and may learn from it. No request can tell us
 # whether that was done, so two lines in .env say that a person did it.
@@ -95,11 +104,30 @@ def in_place_of(word, line, corrected):
 class Ear:
     """One live connection to speech recognition. It gives back sentences as {final, text, start, end, words}."""
 
-    def __init__(self, socket):
-        self.socket = socket
+    def __init__(self, socket, hearing=None):
+        self.socket, self.hearing, self.heard = socket, hearing, None  # heard: the seconds that Sarvam counted, at the end
+        self.sent, self.began, self.finals = 0.0, time.monotonic(), set()
 
     async def send(self, pcm: bytes):
-        await self.socket.send_realtime_audio_input(RealtimeAudioInput(audio=base64.b64encode(pcm).decode()))
+        for i in range(0, len(pcm), FRAME):
+            await self.send_frame(pcm[i:i + FRAME])
+
+    async def send_frame(self, pcm):
+        seconds = len(pcm) / 32000
+        if self.hearing:
+            while not self.hearing.enough(seconds):
+                await to_thread.run_sync(self.hearing.pay)
+            self.hearing.sent += seconds
+        if self.sent - (time.monotonic() - self.began) > AHEAD:
+            await asyncio.sleep(seconds / HURRY)
+        self.sent += seconds
+        await self.tell(self.socket.send_realtime_audio_input(RealtimeAudioInput(audio=base64.b64encode(pcm).decode())))
+
+    async def tell(self, message):
+        try:
+            await message
+        except ConnectionClosed as e:
+            raise SarvamError(BROKE) from e
 
     async def pause(self, silence: bytes):
         """Sarvam ends a sentence after 0.7 seconds of silence, so this keeps two people's words apart."""
@@ -109,58 +137,77 @@ class Ear:
         """Sarvam is not told who is talking. Only the stand-in for practice mode needs to know."""
 
     async def end(self):
-        await self.socket.send_realtime_end(RealtimeEnd())
+        await self.tell(self.socket.send_realtime_end(RealtimeEnd()))
 
     async def __aiter__(self):
-        async for m in self.socket:
-            event = getattr(m, "event", None)
-            if event == "transcript.partial":
-                yield {"final": False, "text": m.text}
-            elif event == "transcript.final":
-                yield {"final": True, "text": m.text, "start": m.start_s or 0, "end": m.end_s or 0,
-                       "words": [{"text": w.text, "start": w.start, "end": w.end} for w in m.words or []]}
-            elif event == "session.end":
-                return
-            elif event == "error":
-                print(f"Sarvam live: {m.code}: {m.message}")
-                if m.is_fatal:
-                    raise SarvamError(MESSAGES.get(m.status_code, "Sarvam ended the live connection. Start again."), m.status_code)
+        try:
+            async for m in self.socket:
+                event = getattr(m, "event", None)
+                if event == "transcript.partial":
+                    yield {"final": False, "text": m.text}
+                elif event == "transcript.final" and m.utterance_idx not in self.finals:  # the same one may come twice
+                    self.finals.add(m.utterance_idx)
+                    yield {"final": True, "text": m.text, "start": m.start_s, "end": m.end_s,
+                           "words": [{"text": w.text, "start": w.start, "end": w.end} for w in m.words or []]}
+                elif event == "session.end":
+                    self.heard = m.audio_duration_s
+                    return
+                elif event == "error":
+                    print(f"Sarvam live: {m.code}: {m.message}")
+                    if m.is_fatal:
+                        raise SarvamError(MESSAGES.get(m.status_code, BROKE), m.status_code)
+        except ConnectionClosed as e:  # then heard stays empty, and there is nothing more to come
+            print(f"Sarvam live: {e}")
 
 
 class Sarvam:
-    def __init__(self, key: str):
-        self.client = SarvamAI(api_subscription_key=key, timeout=60)
-        self.live_client = AsyncSarvamAI(api_subscription_key=key, timeout=60)
+    def __init__(self, key: str, purse=None, environment=SarvamAIEnvironment.PRODUCTION):
+        """purse pays for every request, and sends none that would pass a limit. See budget.py. The app always has one,
+        and the experiments count for themselves."""
+        self.purse = purse
+        paid = httpx.Client(transport=purse.till(), timeout=60, follow_redirects=True) if purse else None
+        self.client = SarvamAI(api_subscription_key=key, timeout=60, httpx_client=paid, environment=environment)
+        self.live_client = AsyncSarvamAI(api_subscription_key=key, timeout=60, environment=environment)
 
     @asynccontextmanager
     async def live(self, language: str, terms=()):
         """Listen to a conversation. Two languages are spoken, so Sarvam works out which one each sentence is in."""
+        hearing, ear = self.purse and self.purse.hearing(), None
         try:
             async with self.live_client.speech_to_text_realtime_streaming.connect(
                 language_code="auto", model="saaras:v4", stream_type="fast", mode="transcribe", sample_rate="16000",
                 return_timestamps="true", timestamp_granularity="word", silence_duration_ms="700",
                 keyterms=json.dumps(list(terms), ensure_ascii=False) if terms else None,
             ) as socket:
-                yield Ear(socket)
+                ear = Ear(socket, hearing)
+                yield ear
         except ApiError as e:
             print(f"Sarvam live HTTP {e.status_code}")
             raise SarvamError(MESSAGES.get(e.status_code, "Could not start listening. Try again."), e.status_code) from e
+        finally:
+            if hearing:
+                with CancelScope(shield=True):  # what was paid and not used goes back, however the call ended
+                    await to_thread.run_sync(hearing.close, ear and ear.heard)
 
     def _call(self, fn, **kwargs):
+        started = time.monotonic()
         for attempt in range(4):
             try:
                 # Retries are handled here, so the SDK must not multiply them.
                 return fn(**kwargs, request_options={"max_retries": 0})
+            except SarvamError:  # a limit was reached, so it was never sent, and trying again would not help
+                raise
             except ApiError as e:
-                if e.status_code in RETRY and attempt < 3:
+                if e.status_code in RETRY and attempt < 3 and time.monotonic() - started < PATIENCE:
                     time.sleep(1.5 * 2 ** attempt)
                     continue
                 print(f"Sarvam HTTP {e.status_code}: {e.body}")
                 raise SarvamError(MESSAGES.get(e.status_code, f"Sarvam returned an error ({e.status_code})."),
                                   e.status_code) from e
             except Exception as e:
-                if attempt < 3:
-                    time.sleep(1.5 * 2 ** attempt)
+                # Sarvam may have had it, and charged for it, before the line broke. So it is sent only once more.
+                if attempt < 1 and time.monotonic() - started < PATIENCE:
+                    time.sleep(1.5)
                     continue
                 print(f"Sarvam request failed: {e!r}")
                 raise SarvamError("Could not reach Sarvam. Check the internet connection.") from e
@@ -549,6 +596,6 @@ class Practice:
         return {"english": "What was your wedding day like?", "quote": captions[0]["english"], "line": 0}
 
 
-def connect():
+def connect(purse=None):
     key = os.environ.get("SARVAM_API_KEY", "").strip()
-    return Sarvam(key) if key else Practice()
+    return Sarvam(key, purse) if key else Practice()
