@@ -73,15 +73,55 @@ SCHEMA = """
         vocabulary_id INTEGER REFERENCES vocabularies(id),
         verdict TEXT,                    -- the elder's 'yes' or 'again', or what a person heard: 'said' or 'not said'
         verdict_by TEXT, verdict_at TEXT, created TEXT NOT NULL);
+    -- One row for each connection of a live call. A call can take several of them. See calls.py. This table and the next go
+    -- with their family by themselves, because the version of the app before them does not know that they are there.
+    CREATE TABLE IF NOT EXISTS calls (
+        id INTEGER PRIMARY KEY, family_id INTEGER NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+        visitor TEXT,                    -- stands for an internet address, for one day only. See budget.py
+        began TEXT NOT NULL,             -- when the call began, which may be on an earlier connection
+        opened TEXT NOT NULL, seen TEXT NOT NULL, ended TEXT,  -- this connection: its beginning, last sign of life and end
+        until REAL,                      -- the second of the page's sound at which the last sentence that was kept ended
+        used INTEGER NOT NULL DEFAULT 0, -- 1: the page has gone over to this connection
+        void_after REAL,                 -- what is said after this second counts on the next connection
+        asking TEXT);                    -- the old word that she is being asked about
+    -- What she says on a call, each sentence with its own sound. It moves into a story, at the latest when the call ends.
+    CREATE TABLE IF NOT EXISTS call_lines (
+        id INTEGER PRIMARY KEY, family_id INTEGER NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+        call_id INTEGER NOT NULL REFERENCES calls(id) ON DELETE CASCADE, audio TEXT NOT NULL, native TEXT NOT NULL, words TEXT NOT NULL,
+        english TEXT, found TEXT,        -- its translation, and the old words in it. NULL until that was tried
+        about TEXT, question TEXT,       -- the word that she is explaining, and the sound of the question
+        until REAL NOT NULL,             -- the second of the page's sound at which it ended
+        created TEXT NOT NULL);
+"""
+
+# What was asked of Sarvam so far, and the ceiling for it. See budget.py. It says nothing about anybody: a family is only
+# a number here, and an internet address a mark that means nothing after a day. So it stays when a family is deleted.
+COUNTERS = """
+    CREATE TABLE IF NOT EXISTS counters (
+        id INTEGER PRIMARY KEY, what TEXT NOT NULL, period TEXT NOT NULL,  -- 'rupees/family 12' on '2026-12-26'
+        amount BIGINT NOT NULL, most BIGINT NOT NULL, UNIQUE (what, period));
 """
 
 # Columns that came after a table was first made. Columns are only ever added, so the version of the app before
 # them still runs on the same file.
 ADDED = {
-    "families": {"elder_gender": "TEXT NOT NULL DEFAULT 'Female'", "consent_at": "TEXT",
-                 "sample": "INTEGER NOT NULL DEFAULT 0"},  # 1 for a visitor's copy of the sample family
-    "stories": {"claimed_at": "TEXT"},  # when the work on its captions last began
-    "prompts": {"about": "INTEGER"},  # the word, spelling or try that the question is about
+    "families": {
+        "elder_gender": "TEXT NOT NULL DEFAULT 'Female'",
+        "sample": "INTEGER NOT NULL DEFAULT 0",  # 1 for a visitor's copy of the sample family
+        # When the elder agreed to be recorded, and how: on their own page or on a 'call'. Empty while they don't.
+        "consent_at": "TEXT", "consent_how": "TEXT", "consent_asked_at": "TEXT",
+        # Who stopped it: the elder on their own 'page', the elder on a 'call', or the 'grandchild'. See consent.py.
+        "stopped_at": "TEXT", "stopped_by": "TEXT", "stopped_browser": "TEXT",
+        "kid_consent_at": "TEXT",  # when the grandchild agreed to their own voice being recorded
+    },
+    "stories": {"claimed_at": "TEXT",  # when the work on its captions last began
+                "attempts": "INTEGER NOT NULL DEFAULT 0",  # how often it began by itself, because each time costs money
+                "upload": "TEXT"},  # the number that the page gave this recording, so that one sent twice is kept once
+    "prompts": {
+        "about": "INTEGER",  # the word, spelling or try that the question is about
+        # Her yes or no to it. On a call, answer_heard is what she said, and the grandchild confirmed that it was her.
+        "answer": "TEXT", "answer_how": "TEXT", "answer_heard": "TEXT", "answered_at": "TEXT",  # how: 'button' or 'call'
+    },
     "words": {
         "heard_as": "TEXT", "clip_start": "REAL", "clip_end": "REAL",  # what the AI first wrote, and where she says it
         "roman": "TEXT", "meaning_native": "TEXT", "meaning_ok_at": "TEXT",
@@ -93,13 +133,19 @@ ADDED = {
 }
 
 
+# Put right at every start. A sample family used to come with an agreement that no visitor had given.
+REPAIRS = ["UPDATE families SET consent_at=NULL WHERE sample=1 AND consent_at IS NOT NULL AND consent_how IS NULL"]
+
+
 def prepare(con):
-    con.executescript(SCHEMA)
+    con.executescript(SCHEMA + COUNTERS)
     for table, columns in ADDED.items():
         existing = {c["name"] for c in con.execute(f"PRAGMA table_info({table})")}
         for name, kind in columns.items():
             if name not in existing:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+    for repair in REPAIRS:
+        con.execute(repair)
 
 
 # ---- The family's words ----
@@ -166,6 +212,9 @@ def read_words(con, family_id):
     spellings, tries = by_word(con, "spellings", family_id), by_word(con, "tries", family_id)
     waiting = {(p["kind"], p["about"]) for p in con.execute(
         "SELECT kind, about FROM prompts WHERE family_id=? AND done=0", (family_id,))}
+    # What she said to a question on a call, as it was written down.
+    on_call = {(p["kind"], p["about"]): p["answer_heard"] for p in con.execute(
+        "SELECT kind, about, answer_heard FROM prompts WHERE family_id=? AND answer_how='call' ORDER BY id", (family_id,))}
     words = []
     for row in con.execute("SELECT * FROM words WHERE family_id=? AND status!='dismissed' ORDER BY id DESC", (family_id,)):
         word = {k: row[k] for k in row.keys() if k != "family_id"}
@@ -181,7 +230,9 @@ def read_words(con, family_id):
             # What the AI made of it in the recording it was taught from. This is never counted as a test.
             "first_right": lexicon.heard(yes, row["heard_as"] or row["line"]) if yes else None,
             "checking_meaning": ("meaning", row["id"]) in waiting, "asked_to_use": ("use", row["id"]) in waiting,
-            "spellings": [{k: s[k] for k in ("id", "text", "kind", "source", "verdict", "verdict_at")} for s in ways],
+            "spellings": [{k: s[k] for k in ("id", "text", "kind", "source", "verdict", "verdict_at")} | {
+                "on_call": on_call.get(("spelling" if s["kind"] == "word" else "form", s["id"]))} for s in ways],
+            "meaning_on_call": on_call.get(("meaning", row["id"])),
             "grandchild": {"state": lexicon.grandchild_state(said),
                            "tries": [{k: t[k] for k in ("id", "sent_at", "verdict", "verdict_at", "created")} for t in said]},
             "ai": {"state": lexicon.ai_state(results), "known": lexicon.known(results),
@@ -238,13 +289,13 @@ def delete_story(con, story):
 
 
 def delete_family(con, family_id):
-    files = [r["audio"] for table in ("stories", "prompts") for r in con.execute(
+    files = [r["audio"] for table in ("stories", "prompts", "call_lines") for r in con.execute(
         f"SELECT audio FROM {table} WHERE family_id=?", (family_id,))]
     files += [t["audio"] for rows in by_word(con, "tries", family_id).values() for t in rows if t["audio"]]
     for table in ("spellings", "tries"):
         con.execute(f"DELETE FROM {table} WHERE word_id IN (SELECT id FROM words WHERE family_id=?)", (family_id,))
     con.execute("DELETE FROM listens WHERE story_id IN (SELECT id FROM stories WHERE family_id=?)", (family_id,))
-    for table in ("words", "stories", "prompts", "vocabularies"):
+    for table in ("words", "stories", "prompts", "vocabularies", "call_lines", "calls"):
         con.execute(f"DELETE FROM {table} WHERE family_id=?", (family_id,))
     con.execute("DELETE FROM families WHERE id=?", (family_id,))
     return files

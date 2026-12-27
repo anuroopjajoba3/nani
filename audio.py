@@ -39,7 +39,7 @@ def read_wav(data: bytes) -> array.array:
     if seconds < MIN_SECONDS:
         raise BadAudio("That recording is too short.")
     if seconds > MAX_SECONDS + 2:
-        raise BadAudio("That recording is longer than 3 minutes.")
+        raise BadAudio("That recording is longer than 2 minutes 15 seconds.")
     return samples
 
 

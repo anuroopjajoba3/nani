@@ -1,20 +1,26 @@
 // Records the microphone and returns a 16 kHz mono WAV, the format Sarvam prefers.
+import { stayAwake } from "./common.js";
+
 const RATE = 16000;
 export const MAX_SECONDS = 135;
+// Fetched when the page opens, so that somebody can still be recorded if the connection is gone by then.
+const TAP = "/static/recorder-worklet.js";
+const early = fetch(TAP).then((r) => r.blob()).then((code) => URL.createObjectURL(code)).catch(() => TAP);
 
 export async function startRecording({ onLevel, onTime, onLimit }) {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
   });
-  const context = new AudioContext();
+  const context = new AudioContext(), rest = stayAwake();
   const close = () => {
     stream.getTracks().forEach((t) => t.stop());
     context.close();
+    rest();
   };
   const chunks = [];
   let length = 0, stopped = false;
   try {
-    await context.audioWorklet.addModule("/static/recorder-worklet.js");
+    await context.audioWorklet.addModule(await early).catch(() => context.audioWorklet.addModule(TAP));
     await context.resume();
   } catch (error) {
     close();
@@ -44,7 +50,8 @@ export async function startRecording({ onLevel, onTime, onLimit }) {
       const samples = new Float32Array(length);
       let at = 0;
       for (const c of chunks) { samples.set(c, at); at += c.length; }
-      return { blob: wav(await resample(samples, rate)), seconds: length / rate };
+      // The number goes with it, so that a recording which has to be sent twice is still kept only once.
+      return { blob: wav(await resample(samples, rate)), seconds: length / rate, number: crypto.randomUUID() };
     },
   };
 }

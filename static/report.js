@@ -40,7 +40,8 @@ export async function reportCard(s, state) {
   const tried = state.words.flatMap((w) => w.ai.tries.filter((t) => t.story_id === s.id).map((t) => [w, t]));
   const lesson = state.words.filter((w) => w.approved_at && [w.story_id, w.answer_id].includes(s.id));
   return h("div", { class: "report" },
-    r.sample && h("p", { class: "sample" }, "Sample, not a real result. This was made in practice mode, without Sarvam."),
+    r.sample ? h("p", { class: "sample" }, "Sample, not a real result. This was made in practice mode, without Sarvam.")
+      : state.sample && h("p", { class: "sample" }, "Sample. Sarvam really wrote this, but for a computer's voice, so it is not a result."),
     h("p", {}, r.consent_at && `${state.elder_name} agreed to be recorded on ${date(r.consent_at)}. `,
       r.sample ? "A stand-in wrote the text below, so it only shows how a report card works."
         : `Sarvam's ${r.model} wrote this recording down ${r.taught ? "twice, without the family's list and with it" : "once"}. The model was not trained or changed.`),
@@ -51,7 +52,7 @@ export async function reportCard(s, state) {
         !r.taught ? h("p", { class: "from" }, `No list was sent, because ${state.elder_name} had no approved words on it that day.`)
           : r.taught.error ? h("p", { class: "from" }, `The list could not be used this time, so the ordinary captions were kept. ${r.taught.error}`)
           : [transcript(1), figures(r.taught)],
-        r.taught && h("details", {}, h("summary", {}, `The ${r.taught.terms.length} spellings that were sent`),
+        r.taught && h("details", {}, h("summary", {}, r.taught.terms.length === 1 ? "The spelling that was sent" : `The ${r.taught.terms.length} spellings that were sent`),
           h("p", { lang: state.language }, r.taught.terms.join(", "))))),
     only[0].size + only[1].size > 0 && h("p", { class: "from" }, "Words that differ are marked."),
     h("ul", { class: "results" },

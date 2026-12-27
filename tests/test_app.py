@@ -56,6 +56,7 @@ def family(client):
         kid = "/api/f/" + link.split("/")[-1]
         elder = "/api/f/" + client.get(kid).json()["elder_link"].split("/")[-1]
         client.post(f"{elder}/consent", json={"yes": True})  # nothing can be recorded before the elder agrees
+        client.post(f"{kid}/consent/mine", json={"yes": True})  # nor the grandchild
         return kid, elder
     return make
 

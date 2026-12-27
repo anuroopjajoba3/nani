@@ -3,16 +3,29 @@
 On a normal computer: a SQLite file and a folder. With DATABASE_URL set, as on Vercel: Postgres, which also holds the
 recordings, because a Vercel server forgets its files and doesn't share them with the other copies of the app.
 """
+import math
 import os
 import re
 import sqlite3
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import store
 
+
+def setting(name, usual):
+    """A number from the settings. One that is empty or misspelt does not keep the app from starting."""
+    with suppress(ValueError):
+        number = float(os.environ.get(name, "").strip() or usual)
+        if math.isfinite(number):
+            return max(0, number)
+    print(f"{name} is not a number, so it is {usual}.")
+    return usual
+
+
 ON_VERCEL = bool(os.environ.get("VERCEL"))
+STORAGE = int(setting("NANI_STORAGE_MB", 700) * 1_000_000)  # bytes of sound. Neon's free database holds 1 GB
 SAMPLE = Path(__file__).parent / "sample"  # the sample family's recordings are part of the app, and never deleted
 
 
@@ -30,7 +43,6 @@ class Folder:
     def __init__(self, folder):
         self.file, self.audio = folder / "nani.db", folder / "audio"
         self.audio.mkdir(parents=True, exist_ok=True)
-        self.lock, self.day, self.count = threading.Lock(), "", 0
         store.keep_out_of_icloud(folder)
         with self.db() as con:
             store.prepare(con)
@@ -63,11 +75,13 @@ class Folder:
         for name in names:
             (self.audio / name).unlink(missing_ok=True)
 
-    def used(self, day):
-        """Counts one more request today, and says how many that makes."""
-        with self.lock:
-            self.day, self.count = day, self.count + 1 if self.day == day else 1
-            return self.count
+    def remove_all(self, start):
+        """Everything whose name begins like this."""
+        self.remove([path.name for path in self.audio.glob(f"{start}*")])
+
+    def room(self, size):
+        """The computer's own disk is not ours to count."""
+        return True
 
 
 class Missing:
@@ -76,7 +90,7 @@ class Missing:
     def db(self):
         raise NoDatabase("Nani has no database yet. In Vercel, add one under Storage, then deploy again.")
 
-    save = read = remove = used = lambda self, *args: self.db()
+    save = read = remove = remove_all = room = lambda self, *args: self.db()
 
 
 class Row(tuple):
@@ -129,12 +143,13 @@ class Postgres:
         try:
             with pool.connection() as con:
                 con.execute("SELECT pg_advisory_xact_lock(2)")  # two copies of the app may start at once
-                con.execute(translate(store.SCHEMA))
+                con.execute(translate(store.SCHEMA + store.COUNTERS))
                 for table, columns in store.ADDED.items():
                     for name, kind in columns.items():
                         con.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {name} {translate(kind)}")
+                for repair in store.REPAIRS:
+                    con.execute(repair)
                 con.execute("CREATE TABLE IF NOT EXISTS audio (name TEXT PRIMARY KEY, data BYTEA NOT NULL)")
-                con.execute("CREATE TABLE IF NOT EXISTS usage (day TEXT PRIMARY KEY, count INTEGER NOT NULL)")
         except Exception:
             pool.close()
             raise
@@ -169,10 +184,15 @@ class Postgres:
         with self.connection() as con:
             con.execute("DELETE FROM audio WHERE name = ANY(%s)", (list(names),))
 
-    def used(self, day):
+    def remove_all(self, start):
         with self.connection() as con:
-            return con.execute("INSERT INTO usage (day, count) VALUES (%s, 1) ON CONFLICT (day) "
-                               "DO UPDATE SET count = usage.count + 1 RETURNING count", (day,)).fetchone()[0]
+            con.execute("DELETE FROM audio WHERE starts_with(name, %s)", (start,))
+
+    def room(self, size):
+        """Whether this many more bytes of sound still fit. A full database would stop the app for everybody."""
+        with self.connection() as con:
+            kept = con.execute("SELECT coalesce(sum(octet_length(data)), 0) FROM audio").fetchone()[0]
+        return kept + size <= STORAGE
 
 
 def translate(sql):

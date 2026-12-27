@@ -1,7 +1,7 @@
 // One word: the teacher who gave it, and how far each of her two students has got. Everything here is read from what
 // really happened. Nothing is scored.
 import { startRecording } from "./recorder.js";
-import { base, clip, clock, date, day, h, icon, notice, post, postAudio, remove, sound, story, sure } from "./common.js";
+import { base, clip, clock, date, day, h, icon, mayRecordMe, notice, post, postAudio, remove, sampleMark, sound, story, sure } from "./common.js";
 
 const PUNCTUATION = /[\s.,;:?!।"'“”]+$/;
 
@@ -45,6 +45,16 @@ export function didSheSayIt(w, t, { state, act }) {
       h("button", { class: "secondary", onclick: mark(false) }, "No")));
 }
 
+// The whole idea in a minute, for somebody who looks around in the sample family.
+export function tour(w, { state }) {
+  const elder = state.elder_name;
+  const show = (page) => () => document.querySelector(page)?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  return h("ol", { class: "tour" },
+    h("li", {}, h("b", {}, `${elder} teaches a word.`), sound(`Hear ${elder} explain it`, story(w.answer_id))),
+    h("li", {}, h("b", {}, "You learn to say it."), h("button", { class: "link", onclick: show(".page") }, "Try it yourself")),
+    h("li", {}, h("b", {}, "Sarvam's AI is tested on it."), h("button", { class: "link", onclick: show(".page + .page") }, "Mark what it heard")));
+}
+
 export function wordCard(w, ctx) {
   const { state, act } = ctx, elder = state.elder_name, approved = w.stage === "approved";
   return h("div", { class: "lesson" }, teacher(w, ctx),
@@ -79,7 +89,7 @@ function headword(word, language) {
 
 function teacher(w, ctx) {
   const { state } = ctx, elder = state.elder_name, approved = w.stage === "approved";
-  return h("article", { class: "letter word-letter" },
+  return h("article", { class: "letter word-letter" }, sampleMark(state),
     approved
       ? h("div", { class: `postmark${ctx.justApproved === w.id ? " stamping" : ""}` }, h("span", {}, "Approved"), h("b", {}, day(w.approved_at)))
       : h("div", { class: "no-stamp" }, w.stage === "found" ? "Not taught yet" : `Waiting for ${elder}`),
@@ -118,7 +128,7 @@ function steps(w, { state, act }) {
   const elder = state.elder_name;
   const spelling = h("input", { value: w.word, maxlength: 60, lang: state.language, "aria-label": "The word" });
   if (w.stage === "asked") return h("p", { class: "from" }, `${elder} will hear this moment from the story, then be asked what the word means.`);
-  if (w.stage === "checking") return h("p", { class: "from" }, `The app reads the spelling aloud to ${elder}. The word is official once ${elder} presses green.`);
+  if (w.stage === "checking") return h("p", { class: "from" }, `The app reads the spelling aloud to ${elder}. The word is official once ${elder} says yes, with the green button or on a call.`);
   if (w.stage === "spell") {
     return h("div", { class: "fix" }, h("p", {}, `${elder} still has to approve how this word is written. Fix it if you can, and ${elder} will hear it read aloud.`),
       spelling, h("button", { class: "primary", onclick: (e) => act(e.currentTarget, `/words/${w.id}/check`, { word: spelling.value }) }, `Ask ${elder} to check it`));
@@ -136,13 +146,14 @@ function proof(w, { state, act }) {
   const told = (id) => state.stories.find((s) => s.id === id);
   const source = { heard: "the AI heard it in the recordings", suggested: "the AI suggested it", typed: `${state.kid_name} typed it` };
   const asking = w.status === "found";
+  const aloud = (said) => said && [" It was on a call: ", h("b", { lang: state.language }, `“${said}”`), ` ${state.kid_name} confirmed that it was ${elder}.`];
   return h("details", { class: "proof" }, h("summary", {}, `How ${elder} approved it`), h("ul", {},
     told(w.story_id) && h("li", {}, `${elder} said it in “${told(w.story_id).title}” on ${date(told(w.story_id).created)}.`,
       w.first_right === false && w.heard_as && [" The AI wrote ", h("b", { lang: state.language }, w.heard_as.replace(PUNCTUATION, "")), " there."]),
     told(w.answer_id) && h("li", {}, `${elder} explained it on ${date(told(w.answer_id).created)}.`),
     w.spellings.filter((x) => x.verdict).map((x) => h("li", {}, `${elder} heard `, h("b", { lang: state.language }, x.text),
-      ` read aloud and said ${x.verdict} on ${date(x.verdict_at)} (${source[x.source]}).`)),
-    w.meaning_ok_at && h("li", {}, `${elder} heard the meaning read back in ${state.language_name} and said yes on ${date(w.meaning_ok_at)}.`)),
+      ` read aloud and said ${x.verdict} on ${date(x.verdict_at)} (${source[x.source]}).`, aloud(x.on_call))),
+    w.meaning_ok_at && h("li", {}, `${elder} heard the meaning read back in ${state.language_name} and said yes on ${date(w.meaning_ok_at)}.`, aloud(w.meaning_on_call))),
     asking && h("button", { class: "secondary", onclick: (e) => act(e.currentTarget, `/words/${w.id}/ask`, { word: w.word }) }, `Ask ${elder} to explain it again`));
 }
 
@@ -158,6 +169,7 @@ function firstStudent(w, { state, act, refresh }) {
 
   async function practise() {
     if (!recorder) {
+      if (!await mayRecordMe(state)) return;
       try {
         recorder = await startRecording({ onTime: (s) => { label("stop", `Stop ${clock(s)}`); if (s > 14) practise(); } });
         button.classList.add("live");

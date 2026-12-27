@@ -61,6 +61,7 @@ summary { cursor: pointer; padding: .6rem 0; color: var(--blue); font-weight: 60
 .actions:empty { display: none; }
 mark { background: none; color: inherit; font-weight: 700; text-decoration: underline 2px var(--red); text-underline-offset: .28em; text-decoration-skip-ink: none; }
 dialog { border: 0; border-radius: 6px; padding: 1.75rem; max-width: 30rem; background: var(--sheet); color: var(--ink); }
+dialog p + p { margin-top: .75rem; }
 dialog .actions { margin-top: 1.35rem; }
 dialog::backdrop { background: rgb(18 41 74 / .55); }
 
@@ -69,6 +70,7 @@ dialog::backdrop { background: rgb(18 41 74 / .55); }
 .pitch h1 { font-size: clamp(2.4rem, 6vw, 4rem); letter-spacing: -.02em; }
 .pitch p { margin-top: 1.25rem; font-size: 1.2rem; max-width: 36ch; }
 .pitch .motto { font-size: 1.6rem; font-weight: 600; }
+.pitch .small { font-size: 1.0625rem; margin-top: 0; }
 .setup .letter h1 { font-size: 1.6rem; margin-bottom: 1.25rem; }
 .setup .secondary { margin: 1.25rem 0 .25rem; }
 form { display: grid; gap: 1.35rem; }
@@ -96,6 +98,9 @@ nav a[aria-current] { font-weight: 700; color: var(--ink); border-bottom-color: 
 .heading { padding-block: .75rem 1.5rem; }
 .heading h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); letter-spacing: -.015em; }
 .heading p { margin-top: .35rem; max-width: 62ch; }
+.tour { margin: .75rem 0 0; padding: 0; list-style: decimal inside; display: grid; gap: .4rem 2rem; }
+.tour li { border-left: 4px solid var(--yellow); padding-left: .9rem; }
+.tour .link { display: flex; min-height: 0; padding: 0; }
 .archive .from { font-size: .9375rem; }
 .desk { padding-bottom: 3rem; display: grid; gap: 2.5rem; align-items: start; }
 .main { min-width: 0; display: grid; gap: 1.75rem; scroll-margin-top: 1rem; }
@@ -227,6 +232,8 @@ blockquote p:first-child { font-size: 1.2rem; line-height: 1.7; }
 .report { display: grid; gap: 1rem; padding-bottom: 1.25rem; }
 .report > .link { justify-self: start; }
 .sample { background: var(--yellow); padding: .6rem .9rem; font-weight: 600; }
+.letter:has(> .sample) { padding-top: 2.25rem; }
+.letter > .sample { position: absolute; inset: 0 auto auto 0; padding: 0 .7rem; font-size: .8125rem; line-height: 1.25rem; border-radius: 4px 0; }
 .sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1.25rem 2rem; }
 .sides h4 { margin: 0 0 .3rem; font-size: 1.0625rem; }
 .transcript { font-size: 1.15rem; line-height: 1.75; }
@@ -296,6 +303,8 @@ tbody th { font-weight: 600; }
 @media (min-width: 861px) {
   .heading { display: flex; align-items: baseline; justify-content: space-between; gap: 2rem; }
   .heading h1 { flex: none; }
+  .heading:has(.tour) { display: block; }
+  .tour { grid-template-columns: repeat(3, 1fr); }
   .setup:has(.pitch) { grid-template-columns: 1.1fr 1fr; }
   .desk { grid-template-columns: minmax(0, 2.2fr) minmax(16rem, 1fr); }
 }
@@ -309,6 +318,10 @@ tbody th { font-weight: 600; }
 }
 
 /* The live call */
+/* For somebody who tries the sample: said in English, and set apart from what the elder would see. */
+.visitor { border-left: 4px solid var(--yellow); padding-left: .9rem; text-align: left; font-size: 1.0625rem; }
+.elder .mute { width: 52px; height: 52px; border-radius: 50%; border: 2px solid var(--rule); color: var(--soft); display: grid; place-items: center; }
+.elder .mute svg { width: 1.5rem; height: 1.5rem; fill: currentColor; }
 .phonecall { max-width: 72rem; margin: 0 auto; padding: 1rem 1.25rem 3rem; display: grid; gap: 1.5rem; }
 .phonecall:has(aside) { grid-template-columns: minmax(0, 1fr) 20rem; align-items: start; }
 .phonecall .prepare { max-width: 40rem; margin: 2rem auto 0; display: grid; gap: 1.1rem; justify-items: start; font-size: 1.2rem; }
@@ -319,12 +332,25 @@ tbody th { font-weight: 600; }
 .phonecall .stage .bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding-bottom: .75rem; border-bottom: 1px solid var(--rule); }
 .phonecall .stage .status { font-weight: 600; }
 .speaking .phonecall .stage .status { color: var(--red); }
-.phonecall .talk { height: min(66vh, 42rem); overflow-y: auto; padding: 1rem 0; display: flex; flex-direction: column; gap: 1.1rem; }
+.phonecall .talk { height: clamp(15rem, 100dvh - 25rem, 42rem); overflow-y: auto; padding: 1rem 0; display: flex; flex-direction: column; gap: 1.1rem; }
 .phonecall .line { max-width: 85%; padding: 0; margin: 0; }
 .phonecall .line b { color: var(--soft); font-size: .9rem; }
-.phonecall .line .english { font-size: 1.5rem; line-height: 1.3; font-weight: 600; }
+.phonecall .line .english { font-size: 1.5rem; line-height: 1.3; font-weight: 600; text-decoration: none; }
 .phonecall .line .native { color: var(--soft); }
 .phonecall .line.kid { align-self: flex-end; text-align: right; }
+.phonecall .line.unclear { background: var(--paper); padding: .8rem 1rem; border-radius: 4px; }
+.phonecall .line.unclear .english { font-size: 1.1rem; font-weight: 400; }
+.phonecall .who, .phonecall .whose { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .8rem; }
+.phonecall .line.kid .who { flex-direction: row-reverse; }
+.phonecall .whose .link { font-size: .9rem; color: var(--soft); min-height: 32px; }
+.phonecall .line.unclear .who { margin-bottom: .5rem; }
+/* Whose turn it is must always be in sight, on a small screen too. */
+.phonecall .turns { position: sticky; bottom: 0; background: var(--sheet); border-top: 1px solid var(--rule); padding: 1rem 0 .5rem; display: grid; gap: .5rem; justify-items: center; }
+.phonecall .turns > div { display: grid; grid-template-columns: 1fr 1fr; width: 100%; border: 2px solid var(--blue); border-radius: 6px; overflow: hidden; }
+.phonecall .turns button { min-height: 60px; display: inline-flex; align-items: center; justify-content: center; gap: .6rem; font-size: 1.15rem; font-weight: 600; color: var(--blue); }
+.phonecall .turns button svg { width: 1.4rem; height: 1.4rem; fill: currentColor; }
+.phonecall .turns button[aria-pressed=true] { background: var(--blue); color: #fff; }
+.phonecall .turns button:focus-visible { outline: 3px solid var(--yellow); outline-offset: -5px; }
 .phonecall .line.kid .english { font-size: 1.1rem; font-weight: 400; }
 .phonecall .known p { margin-top: .4rem; padding-left: .6rem; border-left: 3px solid var(--red); text-align: left; }
 .phonecall .known b { color: var(--ink); font-size: 1.1rem; }
@@ -334,6 +360,6 @@ tbody th { font-weight: 600; }
 .phonecall aside > div { display: grid; gap: .8rem; }
 .phonecall .found { background: var(--paper); padding: 1rem; border-radius: 4px; display: grid; gap: .6rem; justify-items: start; }
 .phonecall .found h3 { font-size: 1.8rem; }
-@media (max-width: 860px) { .phonecall:has(aside) { grid-template-columns: minmax(0, 1fr); } .phonecall .talk { height: 50vh; } }
+@media (max-width: 860px) { .phonecall:has(aside) { grid-template-columns: minmax(0, 1fr); } .phonecall .talk { height: 45vh; } }
 .phonecall .danger { display: inline-flex; align-items: center; gap: .5rem; }
 .phonecall .stage + .stage { margin-top: 0; }

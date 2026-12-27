@@ -1,86 +1,48 @@
-# Taking over Hello Nani
+# Handover, 27 December 2026
 
-Written on the night of 25 December 2026, US Eastern time. Delete this file before the final submission.
+Delete this file before the final submission.
 
 **Deadline: Tuesday 29 December, 1:30 PM US Eastern (midnight in India, as 30 December begins).**
 
-The version on `main` keeps a grandmother's stories for her grandchild. This branch adds our main idea: she teaches a word, and two students learn it from her, her grandchild and Sarvam's speech recogniser. It is built, and its 214 tests pass. What is missing is real people: nobody has used this version with their own voice, on a phone, or through a public link.
+The branch `fix/release-blockers` starts from the last commit on `main` (`4bf03a7`). It keeps everything that was built there: Vercel, Postgres, the sample family and the live call. It changes how safe they are.
 
-The [README](README.md) says what the app does and what Sarvam answered when we tried it with computer voices. This file says what to do next. If an AI tool helps you, give it both files and [PROTOCOL.md](experiment/PROTOCOL.md) first, and keep it out of `data/`.
+| Part | What is different now | Where |
+|---|---|---|
+| Her yes | Only a clear yes counts, and on a call the grandchild confirms that it was hers | `answers.py`, `live.py` |
+| Permission | Nobody is recorded before they are asked, not in the sample family either. Her no can't be undone by the grandchild, and it ends a call that is going on | `consent.py`, `app.py` |
+| Money | Every request to Sarvam is priced and counted before it leaves, and stops at a limit | `budget.py`, `sarvam.py` |
+| Broken connections | A call goes over to a new connection before Vercel ends the old one. If a line breaks, no finished sentence is lost or doubled | `calls.py`, `live.py`, `static/live.js` |
+| First look | The sample family leads through the idea in three steps. New README and diagram | `static/card.js`, `docs/` |
 
-## Get it running
+## First of all, before this branch is pushed
 
-Use your own computer, not a cloud workspace, because you'll need its microphone.
+Vercel watches this repo. It builds a test copy of every branch that is pushed, and puts `main` online by itself.
 
-```bash
-git fetch origin
-git switch feat/two-students
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt pytest httpx
-cp -n .env.example .env
-.venv/bin/python -m pytest
-.venv/bin/uvicorn app:app
-```
+1. **Switch Sarvam off on the version that is online.** In Vercel, set `NANI_DAILY_LIMIT` to `0` for Production and redeploy. Nothing is recorded or sent any more, and the sample family can still be read. We tried this with that version on our own computer.
+2. **Copy the database.** In Neon, make a branch of it, as a copy to go back to. The test copy may use the same database as the version online, and it adds our new tables and columns when it starts. The version online can live with them. We tried that too.
+3. **Say what isn't pushed yet.** The branch changes `app.py`, `live.py`, `sarvam.py`, `storage.py`, `store.py`, `sample_family.py`, most of `static/`, the tests, the README and `.env.example`. If you have work in any of them, push it to a branch of its own, and we'll put the two together.
 
-Then open http://localhost:8000. Without a Sarvam key it runs on sample data.
+## Put it online
 
-- **If you already have a `.env`,** it stays as it is, and this version will record nobody until you add two lines to it. First change two settings in the Sarvam account that your key belongs to. [PILOT.md](experiment/PILOT.md) shows where they are. Then add `SARVAM_TRAINING_OFF=yes` and `SARVAM_NO_RETENTION=yes`.
-- **If you already have recordings in `data/`,** copy that folder first. The README says how to go back.
-- We have only run this on a Mac.
+1. In the Sarvam account, Model training has to be off and Model APIs on No retention. Then set `SARVAM_TRAINING_OFF` and `SARVAM_NO_RETENTION` to `yes` in Vercel.
+2. Look at the test copy. Vercel writes its address into the pull request, and unless you changed that, only you can open it. Look at the first page, the sample family, `/test`, and that the call page asks for Nani's permission and then for yours.
+3. Remove `NANI_DAILY_LIMIT` again, or the new version refuses everything too. Without other settings, it spends at most ₹150 a day and ₹500 in all. The README lists the settings.
+4. Merge. That puts it online at once. Do it soon after the push, because the commits and tests show what is wrong with the version that is online now, and the repo is public.
+5. Have one call of five minutes between the two of us, for about ₹7 to ₹10. **The new call has never met the real Sarvam, only a stand-in.** Watch for three things:
+   - after 3½ to 4 minutes the page changes its connection, and nobody notices
+   - every sentence is in the story afterwards, once
+   - "Nani wants to stop being recorded" ends the call at once
+6. Compare what the app counted with Sarvam's own dashboard. The README has the query, under "What it can cost".
 
-## What to do, in this order
+If something is wrong, choose the older deployment in Vercel and set `NANI_DAILY_LIMIT` to `0` again. It works with the same database. We tried going there and back, with SQLite and with Postgres.
 
-If time runs short, drop step 3. A working link and a good video matter more.
+## Until Tuesday
 
-### 1. Go through the whole app yourself
-
-Start a family, and open the grandmother's link and the grandchild's link in two windows. Tell a story, ask about a word, explain it, approve the spelling and the meaning, practise it, mark it, and tell a second story that uses it. This is the first time a real voice goes through this version, so expect to find faults.
-
-The call questions in Hindi, Tamil and Bengali need a look too. Our prompt had a mistake, and we haven't sent them again since we fixed it.
-
-### 2. Put it on a public link
-
-Phones allow the microphone only on `https://`, so nobody can record on a phone before this. The host needs a disk that survives a restart, and free plans usually have none. One service with a disk came to about $7.25 a month on Render.
-
-- Build: `pip install -r requirements.txt`
-- Start: `uvicorn app:app --host 0.0.0.0 --port $PORT`
-- Settings: the key and the two lines from `.env`, and `NANI_DATA` with a folder on the disk. They go in the host's own settings, never in git.
-
-Then do step 1 again on two phones, and ring someone with a call question.
-
-### 3. Test whether the list helps, if there are voices for it
-
-- **The pilot needs one voice.** Yours is fine: 25 short sentences with words from your own family. It costs about ₹3.61 with GST. [PILOT.md](experiment/PILOT.md) goes through it step by step, and this opens the page for recording:
-
-  ```bash
-  .venv/bin/python -m experiment.record pilot
-  ```
-
-- **The final test needs two voices,** 40 to 50 sentences each, and costs ₹21 to ₹26 with GST. Only run it if the pilot says `go on`. The second person can send WhatsApp voice notes from anywhere.
-- The rules say that the speakers are the two of us. If anyone else speaks, change "Who speaks" in PROTOCOL.md and add a line to its change log **before** the freeze.
-- The two word lists we compare with exist only in Telugu, and no fluent speaker has checked them. Another language needs its own file in `experiment/lists/`, shaped like `te-IN.json`.
-- **If there is no second voice by Sunday evening, skip the final test.** The app works without it. Its `/test` page already says that the test hasn't been run, and shows what happened with computer voices.
-
-### 4. Make a new video
-
-The one in `docs/` shows the old version. Follow one word all the way: she teaches it, the grandchild practises, the AI hears it without the list and with it, and it comes back as a question for the next call. Show something the AI still gets wrong too. If one of us plays the grandmother, say so on the screen.
-
-### 5. Merge and submit
-
-- Judges will open `main`, and it still has the old version. Merge this branch once you have tried it. `main` hasn't changed since the branch began, so nothing will conflict.
-- The way to submit, and a form for teams, will be announced on the hackathon's Discord. Look there every day.
-
-## Small jobs for the leaderboard
-
-It is 10% of the score, and the judges' review is the other 90%. This is what the [hackathon page](https://www.sarvam.ai/year-end-hackathon) said on 25 December:
-
-- **Commit to the public repo every day:** 5 points a day, and 15 more for all five days.
-- **Send an update** with its form after each step. Our features really use Saaras, Sarvam 105B, Bulbul and Mayura. Don't tick Dictate, which only the test uses.
-- **Post about it:** 4 points a post, up to five a day. Tag @SarvamAI and @SarvamForDevs, and add #SarvamYearEndHackathon.
-- **Fill in the product feedback form:** 10 points. With computer voices, we found that:
-  - with `keyterms`, Saaras wrote a listed word that nobody had said in 3 of 12 sentences with a sound-alike, and in none without the list
-  - it also wrote a listed word for two seconds of hiss
-  - transliterating the Tamil word முறம் gave "Method"
+- **One real family call.** [docs/family-call.md](docs/family-call.md) goes through it. If no elder can do it, one of us plays her, and we say so.
+- **The spoken lines.** Nobody fluent has checked the Telugu, Hindi, Tamil and Bengali in `guide.py`. Check at least the language of the video.
+- **The test of the word list,** if there are voices for it. The pilot needs one voice, 25 sentences and about ₹3.61. [PILOT.md](experiment/PILOT.md) explains it. The final test needs two voices, 40 to 50 sentences each, and ₹21 to ₹26. If there is no second voice by Sunday evening, skip it. `/test` already says that it hasn't been run.
+- **The video.** The one in `docs/` shows an old version. The storyboard for the new one is not in this public repo, so ask me for it.
+- **Submit.** The way to do it will be announced on the hackathon's Discord. For the leaderboard, commit to the public repo every day, send an update after each step, and fill in the product feedback form.
 
 ## What we don't do
 
@@ -92,13 +54,7 @@ It is 10% of the score, and the judges' review is the other 90%. This is what th
 
 ## Traps
 
-- Once Sarvam has answered, nothing in that pilot or test can change. Run the command without `--go` first, which sends nothing and says what is missing.
-- The pilot's words can't be used again in the final test, so keep ten good ones aside for it.
-- After the freeze, leave PROTOCOL.md, `run.py`, `score.py`, `lexicon.py` and `experiment/lists/` alone until the final test has been scored. If they change, the runner refuses to send, and the result no longer counts.
-- `experiment.probe --go` would pay for the live check again, up to ₹5, because your computer can't see what we already paid for. The answers are in [capabilities.json](experiment/results/capabilities.json).
-
-## Still undecided
-
-- **Who is the second voice** for the final test.
-- **Whether to ask Saaras a third time** when its answers with and without the list differ. In the live check that cut the words nobody said from 3 to 1, but lost 2 of the 23 right ones. Decide before the freeze.
-- **Who checks the spoken lines.** The app speaks Telugu, Hindi, Tamil and Bengali from `guide.py`, and no fluent speaker has checked them. Check at least the language in the video.
+- With the real key in `.env`, the app on your computer spends real money too. For a look around, start it with `SARVAM_API_KEY="" .venv/bin/uvicorn app:app`.
+- Once Sarvam has answered, nothing in that pilot or final test can change. Run the command without `--go` first, which sends nothing and says what is missing.
+- After the freeze, leave PROTOCOL.md, `run.py`, `score.py`, `lexicon.py` and `experiment/lists/` alone until the final test has been scored. If they change, the result no longer counts.
+- If anyone but the two of us speaks in the test, change "Who speaks" in PROTOCOL.md and add a line to its change log **before** the freeze.

@@ -1,9 +1,9 @@
 import { live } from "./live.js";
 import { startRecording } from "./recorder.js";
-import { aiState, didSheSayIt, grandchildState, stageText, wordCard } from "./card.js";
+import { aiState, didSheSayIt, grandchildState, stageText, tour, wordCard } from "./card.js";
 import { evidence } from "./evidence.js";
 import { reportCard } from "./report.js";
-import { api, app, base, clip, clock, date, finish, h, hush, icon, notice, post, postAudio, practiceBar, remove, sampleBar, side, sound, sure, token } from "./common.js";
+import { api, app, base, clip, clock, date, finish, h, hush, icon, mayRecordMe, notice, post, postAudio, practiceBar, remove, sampleBar, sampleMark, side, sound, sure, token } from "./common.js";
 
 // ---- Setup ----
 
@@ -46,7 +46,7 @@ async function setup() {
       h("p", { class: "motto" }, "One teacher. Two students."),
       h("p", {}, "Your grandmother says an old word in a story. She explains it in her own voice. Then you learn to say it, and the AI is told to listen for it."),
       h("p", {}, "She only listens, talks and presses coloured buttons, in Telugu, Hindi, Tamil or Bengali."),
-      sample,
+      sample, h("p", { class: "small" }, "It takes a minute. Your voice isn't recorded unless you agree."),
       h("p", {}, h("a", { href: "/test" }, "How we test whether the AI learns"))),
     h("section", { class: "letter" }, form))].filter(Boolean));
 }
@@ -106,7 +106,7 @@ async function elder() {
   const show = (...children) => {
     resting = false;
     screens++;
-    app.replaceChildren(...[state?.practice && practiceBar(), h("main", {}, children)].filter(Boolean));
+    app.replaceChildren(...[state?.practice && practiceBar(), state?.sample && sampleBar(), h("main", {}, children)].filter(Boolean));
   };
   const button = (name, cls, label, onclick) =>
     h("button", { class: `big ${cls}`, "aria-label": label, onclick }, h("span", { class: "disc" }, icon(name)));
@@ -142,19 +142,29 @@ async function elder() {
     show(button("play", "start", state.guide.daily, () => { home(); }));
   }
 
-  // Nothing is recorded until she has heard what happens to her voice and said yes.
-  function askConsent() {
+  // Nothing is recorded until she has heard what happens to her voice and said yes. She can come back to this question
+  // whenever she likes, and a no stops everything.
+  async function askConsent() {
     const tell = () => speak(guide("consent"));
-    show(h("p", {}, state.guide.consent), again(tell), yesOrNo(async (yes) => {
-      if (!yes) {
+    show(h("span", { class: "disc sending" }, icon("play")));
+    // She may not be able to read it. So if it can't be heard, there is no question and no answer.
+    try { await clip(guide("consent")); } catch {
+      await load().catch(() => {});
+      return show(h("p", {}, `For the family: ${state.elder_name} can't be asked just now, because the question can't be read aloud. ${state.paused ?? "Check the connection, then try again."}`),
+        button("again", "retry", state.guide.fail, askConsent));
+    }
+    show(state.sample && h("p", { class: "visitor" }, `For visitors: this is ${state.elder_name}'s page, and it speaks ${state.language_name}. It asks if what you say here may be kept in this sample family and sent to Sarvam to be written down. Green is yes, and then your own voice is recorded. Yellow is no.`),
+      h("p", {}, state.guide.consent), again(tell), yesOrNo(async (yes) => {
+        if (!await deliver(() => post(`${base}/consent`, { yes }).then(load))) return;
+        if (yes) return home();
         show(h("p", { class: "words" }, state.guide.no_consent), button("play", "listen", state.guide.consent, askConsent));
         speak(guide("no_consent"));
-      } else if (await deliver(() => post(`${base}/consent`, { yes: true }).then(load))) home();
-    }));
+      }));
     tell();
   }
 
   function home() {
+    if (!state.consent_at && state.obstacle) return show(h("p", {}, `For the family: ${state.obstacle} Nothing is recorded here.`));
     if (!state.consent_at) return askConsent();
     const prompt = state.prompts[0];
     recording = null;
@@ -164,7 +174,8 @@ async function elder() {
       again(tellPrompt),
       prompt?.answer === "yes_no" ? yesOrNo((yes) => answer(prompt, yes))
         : button("mic", "record", state.guide.howto, () => record(prompt)),
-      state.prompts.length > 1 && button("next", "skip", "Next", () => skip(prompt)));
+      state.prompts.length > 1 && button("next", "skip", "Next", () => skip(prompt)),
+      h("button", { class: "mute", "aria-label": state.guide.consent, title: "Hear again what happens to your voice, or stop it", onclick: askConsent }, icon("mute")));
     tellPrompt();
     resting = true;
   }
@@ -182,13 +193,20 @@ async function elder() {
     load().catch(() => {});
   }
 
-  // Tries three times, then lets her try again with one button. Resolves only when it has arrived.
+  // Tries three times, then lets her try again with one button. Resolves when it has arrived. If it may not be sent, because
+  // the recording was stopped in the meantime, it shows where things stand and resolves to nothing.
   async function deliver(job) {
     hush();
     show(h("span", { class: "disc sending" }, icon("send")));
     for (let attempt = 1; ; attempt++) {
       try { return await job() ?? true; } catch (error) {
         console.warn("Sending", error);
+        if (error.status === 403) {
+          await load().catch(() => {});
+          home();
+          return;
+        }
+        if (error.status === 400) throw error; // sending the same again would not help
         if (attempt < 3) { await new Promise((r) => setTimeout(r, 1500 * attempt)); continue; }
         await new Promise((retry) => {
           show(button("again", "retry", state.guide.fail, retry));
@@ -216,6 +234,7 @@ async function elder() {
         onTime: (s) => { time.textContent = clock(s); },
         onLimit: () => stopRecording(prompt),
       });
+      recorder.prompt = prompt;
     } catch (error) {
       console.warn("Microphone", error);
       notice("Allow the microphone for this page in the phone's settings.");
@@ -230,20 +249,27 @@ async function elder() {
     const current = recorder;
     recorder = null;
     recording = await current.stop();
-    if (recording.seconds < 0.8) {
-      recording = null;
-      speak(guide("short"));
-      show(button("mic", "record", state.guide.short, () => record(prompt)));
-      return;
-    }
+    if (recording.seconds < 0.8) return onceMore(prompt);
     send(prompt);
+  }
+
+  function onceMore(prompt) {
+    recording = null;
+    show(button("mic", "record", state.guide.short, () => record(prompt)));
+    speak(guide("short"));
   }
 
   // Sends by itself, so there is no "send" step to understand. The recording is kept until it arrives.
   async function send(prompt) {
-    const { id } = await deliver(() => postAudio(`${base}/stories`, recording.blob, { prompt_id: prompt?.id }));
-    finish("stories", id);
+    const story = (prompt_id) => postAudio(`${base}/stories`, recording.blob, { prompt_id, upload: recording.number });
+    let sent;
+    try {
+      // If the family deleted the question meanwhile, what she said is still a story.
+      sent = await deliver(() => story(prompt?.id).catch((e) => { if (e.status === 404 && prompt) return story(); throw e; }));
+    } catch { return onceMore(prompt); }
     recording = null;
+    if (!sent) return;
+    finish("stories", sent.id);
     show(h("span", { class: "disc done" }, icon("check")));
     state.prompts = state.prompts.filter((p) => p !== prompt);
     const said = speak(guide("sent"));
@@ -258,7 +284,8 @@ async function elder() {
   welcome();
   // When she comes back to the page, look for new messages, but never while she is speaking.
   document.addEventListener("visibilitychange", async () => {
-    if (document.hidden) { if (!recorder) hush(); return; }
+    // The phone rang, or somebody locked it. The microphone may be cut off now, so what she has said so far is sent.
+    if (document.hidden) { if (recorder) stopRecording(recorder.prompt); else hush(); return; }
     if (recorder || recording) return;
     const before = screens;
     await load().catch(() => {});
@@ -288,7 +315,7 @@ async function call() {
   const prompt = state.prompts.find((p) => p.answer === "voice"); // a yes or no needs the coloured buttons
   const caller = h("h1", {}, state.kid_name);
   if (!state.consent_at || !state.ready) {
-    app.replaceChildren(h("main", {}, caller, h("p", {}, `${state.elder_name} hasn't agreed to be recorded yet. Open the link made for ${state.elder_name} first.`)));
+    app.replaceChildren(...[state.sample && sampleBar(), h("main", {}, caller, h("p", {}, `${state.elder_name} hasn't agreed to be recorded yet. Open the link made for ${state.elder_name} first.`))].filter(Boolean));
     return;
   }
   const status = h("p", { class: "time" }, "Calling…");
@@ -370,21 +397,22 @@ async function call() {
     }
     if (!recording) { await say("bye_empty"); return hangUp("Call ended. Nothing was recorded."); }
     // Hanging up is a normal way to finish, so what was said is still sent.
-    const sending = postAudio(`${base}/stories`, recording.blob, { prompt_id: prompt?.id });
+    const send = () => postAudio(`${base}/stories`, recording.blob, { prompt_id: prompt?.id, upload: recording.number });
+    const sending = send();
     sending.then((story) => finish("stories", story.id)).catch(() => {});
     await say("bye");
     try { await sending; hangUp(`Call ended. ${state.kid_name} can hear the story now.`); }
     catch (error) {
       live = false;
       const retry = h("button", { class: "quiet", onclick: async () => {
-        try { finish("stories", (await postAudio(`${base}/stories`, recording.blob, { prompt_id: prompt?.id })).id); hangUp("The story is saved now."); }
+        try { finish("stories", (await send()).id); hangUp("The story is saved now."); }
         catch (e) { notice(e.message); }
       } }, "Save again");
       app.replaceChildren(h("main", {}, caller, h("p", { class: "words" }, `The call was recorded but not saved. ${error.message}`), retry));
     }
   }
 
-  app.replaceChildren(...[state.practice && practiceBar(), h("main", {}, caller, status,
+  app.replaceChildren(...[state.practice && practiceBar(), state.sample && sampleBar(), h("main", {}, caller, status,
     h("button", { class: "big start answer", "aria-label": "Answer", onclick: answer }, h("span", { class: "disc" }, icon("phone"))),
     h("p", {}, "Practice call. On a real phone, they would only hear it ring and pick up."))].filter(Boolean));
 }
@@ -437,7 +465,8 @@ async function grandchild() {
   function draw() {
     tabs.forEach((tab, i) => { if ((i === 0) === (view === "words")) tab.setAttribute("aria-current", "page"); else tab.removeAttribute("aria-current"); });
     heading.replaceChildren(...(view === "words"
-      ? [h("h1", {}, "One teacher. Two students."), h("p", {}, `${elder} teaches a word. ${state.kid_name} learns to say it. Sarvam's AI is told to listen for it.`)]
+      ? [h("h1", {}, "One teacher. Two students."), state.sample && currentWord()?.stage === "approved" ? tour(currentWord(), context())
+        : h("p", {}, `${elder} teaches a word. ${state.kid_name} learns to say it. Sarvam's AI is told to listen for it.`)]
       : [h("h1", {}, `${elder}'s stories`)]));
     listTitle.textContent = view === "words" ? `All of ${elder}'s words` : "All stories";
     search.placeholder = view === "words" ? "Search a word or a meaning" : "Search words, topics, questions";
@@ -448,10 +477,18 @@ async function grandchild() {
     drawListInfo();
   }
 
+  // Why the elder is not being recorded, and who can change that. The server holds to the same rules.
+  const notRecorded = () => state.obstacle ?? {
+    call: `${elder} said no on a call on ${date(state.stopped_at)}. Nothing is recorded unless ${elder} says yes, on a call or on their own page.`,
+    grandchild: `You stopped recording ${elder} on ${date(state.stopped_at)}. ${elder} can start it again by saying yes, on a call or on their own page.`,
+  }[state.stopped_by] ?? `${elder} is not being recorded. Only ${elder} can start it, by saying yes on a call or on their own page.`;
+
   // What still has to be done before anyone can be recorded.
   function drawTodo() {
     setup.replaceChildren(...[
-      state.ready && !state.consent_at && h("p", {}, `${elder} hasn't agreed to be recorded yet. Press Call ${elder}: the app explains it aloud on the phone, and ${elder} just says yes.`),
+      state.paused && h("p", {}, state.paused),
+      state.ready && !state.consent_at && !state.sample && h("p", {}, state.stopped_by ? notRecorded()
+        : `${elder} hasn't agreed to be recorded yet. Press Call ${elder}: the app explains it aloud on the phone, and ${elder} just says yes.`),
       !state.ready && h("p", {}, "Nothing is sent to Sarvam yet. First, in the Sarvam account, switch off Model training and set Model APIs to No retention. Then add SARVAM_TRAINING_OFF=yes and SARVAM_NO_RETENTION=yes to the app's settings (.env on a computer, Environment Variables on Vercel) and restart it."),
     ].filter(Boolean));
   }
@@ -534,7 +571,7 @@ async function grandchild() {
       if (!report.open || report.childElementCount > 1) return;
       try { report.append(await reportCard(s, state)); } catch (e) { notice(e.message); }
     } }, h("summary", {}, "The AI's report card"));
-    main.replaceChildren(...[h("article", { class: "letter story" },
+    main.replaceChildren(...[h("article", { class: "letter story" }, sampleMark(state),
       h("div", { class: "postmark", "aria-hidden": "true" }, new Date(s.created).toLocaleDateString("en-IN", { day: "2-digit", month: "short" })),
       s.question && h("p", { class: "from" }, s.question_kind === "kid" ? "You said: " : "Asked: ", s.question),
       h("h2", {}, s.title || `A new story from ${elder}`),
@@ -659,6 +696,7 @@ async function grandchild() {
 
     async function toggleVoice() {
       if (!recorder) {
+        if (!await mayRecordMe(state)) return;
         try {
           recorder = await startRecording({ onTime: (s) => label("stop", `Stop ${clock(s)}`), onLimit: toggleVoice });
           voice.classList.add("live");
@@ -743,9 +781,9 @@ async function grandchild() {
   // ---- Privacy ----
 
   function privacy() {
-    const consent = h("p", {});
-    const box = h("details", { class: "privacy", ontoggle: draw }, h("summary", {}, "Privacy and deleting"), consent,
-      h("p", {}, `Recordings are kept by this app, on its own computer or in its database, and sent to Sarvam to be written down and translated. ${state.kid_name}'s practice recordings stay in the family. Anyone who has a link can use it, so share it with nobody else.`),
+    const consent = h("p", {}), mine = h("p", {});
+    const box = h("details", { class: "privacy", ontoggle: draw }, h("summary", {}, "Privacy and deleting"), consent, mine,
+      h("p", {}, `Recordings are kept by this app, on its own computer or in its database, and sent to Sarvam to be written down and translated. So is what you type to ${elder}. ${state.kid_name}'s practice recordings stay in the family. Anyone who has a link can use it: whoever opens ${elder}'s link can answer as ${elder}. So share it with nobody else.`),
       h("div", { class: "actions" },
         h("button", { class: "danger", onclick: async (e) => {
           if (await sure(`Delete everything: every recording, word, reply and link for ${elder} and ${state.kid_name}? This can't be undone, and it can't reach copies that Sarvam may keep.`, "Delete everything", "Keep everything")) {
@@ -753,9 +791,11 @@ async function grandchild() {
           }
         } }, "Delete everything")));
     function draw() {
-      consent.replaceChildren(...(state.consent_at ? [`${elder} agreed to be recorded on ${date(state.consent_at)}. `,
-        h("button", { class: "link", onclick: async (e) => { await act(e.currentTarget, "/consent", { yes: false }); draw(); } }, "Stop recording")]
-        : [`${elder} is not being recorded. Only ${elder} can start it again, by saying yes on a call.`]));
+      const stop = (path, text) => h("button", { class: "link", onclick: async (e) => { await act(e.currentTarget, path, { yes: false }); draw(); } }, text);
+      consent.replaceChildren(...(state.consent_at ? [`${elder} agreed to be recorded on ${date(state.consent_at)}${state.consent_how === "call" ? ", aloud on a call" : ""}. `,
+        stop("/consent", `Stop recording ${elder}`)] : [notRecorded()]));
+      mine.replaceChildren(...(state.kid_consent_at ? [`You agreed to your own voice being recorded on ${date(state.kid_consent_at)}. `, stop("/consent/mine", "Stop recording me")]
+        : ["Your own voice is not recorded. The app asks you before the first time."]));
     }
     return box;
   }
