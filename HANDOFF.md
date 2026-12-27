@@ -1,4 +1,4 @@
-# Handover, 26 December 2026
+# Handover, 27 December 2026
 
 Delete this file before the final submission.
 
@@ -14,23 +14,25 @@ The branch `fix/release-blockers` starts from the last commit on `main` (`4bf03a
 | Broken connections | A call goes over to a new connection before Vercel ends the old one. If a line breaks, no finished sentence is lost or doubled | `calls.py`, `live.py`, `static/live.js` |
 | First look | The sample family leads through the idea in three steps. New README and diagram | `static/card.js`, `docs/` |
 
-## First of all
+## First of all, before this branch is pushed
 
-1. **Switch Sarvam off on the version that is online.** In Vercel, set `NANI_DAILY_LIMIT` to `0` and redeploy. Nothing is recorded or sent any more, and the sample family can still be read. We tried this with that version on our own computer.
-2. **Say what isn't pushed yet.** The branch changes `app.py`, `live.py`, `sarvam.py`, `storage.py`, `store.py`, `sample_family.py`, most of `static/`, the tests, the README and `.env.example`. If you have work in any of them, push it to a branch of its own, and we'll put the two together.
+Vercel watches this repo. It builds a test copy of every branch that is pushed, and puts `main` online by itself.
+
+1. **Switch Sarvam off on the version that is online.** In Vercel, set `NANI_DAILY_LIMIT` to `0` for Production and redeploy. Nothing is recorded or sent any more, and the sample family can still be read. We tried this with that version on our own computer.
+2. **Copy the database.** In Neon, make a branch of it, as a copy to go back to. The test copy may use the same database as the version online, and it adds our new tables and columns when it starts. The version online can live with them. We tried that too.
+3. **Say what isn't pushed yet.** The branch changes `app.py`, `live.py`, `sarvam.py`, `storage.py`, `store.py`, `sample_family.py`, most of `static/`, the tests, the README and `.env.example`. If you have work in any of them, push it to a branch of its own, and we'll put the two together.
 
 ## Put it online
 
-1. In Neon, make a branch of the database. That is a copy to go back to.
-2. In the Sarvam account, Model training has to be off and Model APIs on No retention. Then set `SARVAM_TRAINING_OFF` and `SARVAM_NO_RETENTION` to `yes` in Vercel.
+1. In the Sarvam account, Model training has to be off and Model APIs on No retention. Then set `SARVAM_TRAINING_OFF` and `SARVAM_NO_RETENTION` to `yes` in Vercel.
+2. Look at the test copy. Vercel writes its address into the pull request, and unless you changed that, only you can open it. Look at the first page, the sample family, `/test`, and that the call page asks for Nani's permission and then for yours.
 3. Remove `NANI_DAILY_LIMIT` again, or the new version refuses everything too. Without other settings, it spends at most ₹150 a day and ₹500 in all. The README lists the settings.
-4. Merge the branch soon after it is on GitHub. Its commits and tests show what is wrong with the version that is online, and the repo is public.
-5. Look at it without spending much: the first page, the sample family, `/test`, and that the call page asks for Nani's permission and then for yours.
-6. Have one call of five minutes between the two of us, for about ₹7 to ₹10. **The new call has never met the real Sarvam, only a stand-in.** Watch for three things:
+4. Merge. That puts it online at once. Do it soon after the push, because the commits and tests show what is wrong with the version that is online now, and the repo is public.
+5. Have one call of five minutes between the two of us, for about ₹7 to ₹10. **The new call has never met the real Sarvam, only a stand-in.** Watch for three things:
    - after 3½ to 4 minutes the page changes its connection, and nobody notices
    - every sentence is in the story afterwards, once
    - "Nani wants to stop being recorded" ends the call at once
-7. Compare what the app counted with Sarvam's own dashboard. The README has the query, under "What it can cost".
+6. Compare what the app counted with Sarvam's own dashboard. The README has the query, under "What it can cost".
 
 If something is wrong, choose the older deployment in Vercel and set `NANI_DAILY_LIMIT` to `0` again. It works with the same database. We tried going there and back, with SQLite and with Postgres.
 
